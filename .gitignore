@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Environment files
+.env
+.env.*
+
+# Build output and test coverage
+dist/
+build/
+coverage/
+
+# Logs and OS/editor files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Secrets
+*.pem
+
+# Private working notes (kept locally, not published)
+AGENTS.md
+AGENT_HANDOFF.md
+CLAUDE.md
+TASKS.md
+CLAUDE.local.md
+.claude/
+docs/weekly/
+.env.example

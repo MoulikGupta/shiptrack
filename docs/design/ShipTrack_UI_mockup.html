@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ShipTrack</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+:root{--ink:#1B2140;--bg:#ECEEF3;--sf:#fff;--bd:#DCE0E8;--tx:#1B2140;--mu:#68718A;--ac:#F2A100;--acs:#FFF3D6;--hv:#F5F6F9;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0E1222;--sf:#171C33;--bd:#2A3150;--tx:#E8EBF5;--mu:#98A1BC;--acs:#3A2F10;--hv:#121730}}
+:root[data-theme="dark"]{--bg:#0E1222;--sf:#171C33;--bd:#2A3150;--tx:#E8EBF5;--mu:#98A1BC;--acs:#3A2F10;--hv:#121730}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 'Schibsted Grotesk',system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--tx);font-variant-numeric:tabular-nums}
+a{cursor:pointer;text-decoration:none;color:inherit}
+button,input,select{font:inherit;color:inherit}
+.top{background:#1B2140;color:#fff;display:flex;align-items:center;gap:22px;padding:0 22px;height:56px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:17px;letter-spacing:-.2px}
+.top nav{display:flex;height:100%}
+.top nav a{display:flex;align-items:center;padding:0 14px;color:#AEB6D3;border-bottom:3px solid transparent;font-weight:500}
+.top nav a.on{color:#fff;border-color:var(--ac)}
+.top .sp{flex:1}
+.top input{width:260px;padding:7px 11px;border-radius:7px;border:1px solid #394066;background:#262D52;color:#fff}
+.top input::placeholder{color:#8F98BA}
+.top select{background:#262D52;color:#fff;border:1px solid #394066;border-radius:7px;padding:6px 8px}
+.av{width:32px;height:32px;border-radius:50%;background:var(--ac);color:#1B2140;display:grid;place-items:center;font-weight:700;font-size:12px}
+.page{max-width:1360px;margin:0 auto;padding:20px 22px 30px}
+h1{font-size:22px;margin:0;font-weight:700;letter-spacing:-.3px}
+h2{font-size:15px;margin:0;font-weight:600}
+.big{font-size:24px;letter-spacing:-.4px;margin:2px 0 4px}
+.mu{color:var(--mu)}
+.hd{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.btn{background:var(--ac);color:#1B2140;border:0;border-radius:7px;padding:8px 15px;font-weight:600;cursor:pointer}
+.btn.g{background:var(--sf);color:var(--tx);border:1px solid var(--bd);font-weight:500}
+.box{background:var(--sf);border:1px solid var(--bd);border-radius:10px}
+.pd{padding:16px 18px}
+.dg{display:grid;grid-template-columns:1fr 340px;gap:16px;margin-bottom:16px}
+.col{display:grid;gap:16px;align-content:start}
+.mp{position:relative;overflow:hidden}
+.mh{display:flex;justify-content:space-between;padding:14px 18px 0}
+.mp svg{display:block;max-height:470px;margin:0 auto}
+.kp{position:absolute;left:16px;bottom:16px;display:flex;flex-direction:column;background:var(--sf);border:1px solid var(--bd);border-radius:9px}
+.kp div{padding:10px 16px;border-top:1px solid var(--bd)}
+.kp div:first-child{border-top:0}
+.kp b{display:block;font-size:22px;line-height:1.15;letter-spacing:-.4px}
+.tr{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:16px}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-weight:500;color:var(--mu);padding:10px 14px;border-bottom:1px solid var(--bd);white-space:nowrap;font-size:13px}
+td{padding:11px 14px;border-bottom:1px solid var(--bd);vertical-align:middle}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--hv)}
+tbody tr.sel{background:var(--acs);box-shadow:inset 3px 0 0 var(--ac)}
+.st{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-weight:500}
+.st:before{content:"";width:9px;height:9px;border-radius:3px;background:var(--c)}
+.sg{display:flex;gap:3px;margin-top:6px;width:140px}
+.sg i{flex:1;height:4px;border-radius:2px;background:var(--bd)}
+.sg i.d{background:var(--ac)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--bd);margin:12px 0}
+.tabs a{padding:8px 12px;color:var(--mu);border-bottom:2px solid transparent;font-weight:500}
+.tabs a.on{color:var(--tx);border-color:var(--ac)}
+.bar{display:flex;gap:8px;padding:12px 14px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--bd)}
+.bar input,.bar select,.f input,.f select,.ef input,.ef select{padding:7px 10px;border:1px solid var(--bd);border-radius:7px;background:var(--sf)}
+.bar input{min-width:240px}
+.split{display:grid;grid-template-columns:1fr;gap:16px;align-items:start}
+.split.open{grid-template-columns:1fr 400px}
+.panel{padding:18px;position:sticky;top:12px}
+.ph{display:flex;justify-content:space-between;gap:8px}
+.bc{color:var(--tx);margin:6px 0 4px;opacity:.85}
+.panel svg{width:100%;max-height:320px;border-radius:8px;border:1px solid var(--bd)}
+.tl{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--bd)}
+.tl li{position:relative;padding:0 0 14px 12px}
+.tl li:before{content:"";position:absolute;left:-21px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--ac);border:2px solid var(--sf)}
+.dl{display:grid;grid-template-columns:110px 1fr;gap:9px 10px}
+.dl dt{color:var(--mu)}.dl dd{margin:0}
+.rl{padding:2px 9px;border-radius:5px;background:var(--acs);font-size:12px;font-weight:600}
+.ef{display:flex;gap:6px;flex-wrap:wrap}
+.ef input{flex:1;min-width:90px}
+.ov{position:fixed;inset:0;background:rgba(14,18,34,.55);display:grid;place-items:center;z-index:30;padding:16px}
+.md{width:100%;max-width:400px;padding:20px}
+.f{display:grid;gap:4px;margin:10px 0}
+.f input,.f select{width:100%}
+.lg1{display:grid;grid-template-columns:1.15fr 1fr;min-height:100vh}
+.lg1 .l{background:var(--hv);position:relative;overflow:hidden;display:flex;align-items:flex-end}
+.lg1 .l div{position:absolute;top:44px;left:44px;max-width:380px}
+.lg1 .l h1{font-size:32px;line-height:1.15;margin-top:14px}
+.lg1 .l svg{height:94vh;width:auto;margin:auto 6% 0 auto}
+.lg1 .r{display:grid;place-items:center;padding:24px}
+.lg1 form{width:100%;max-width:340px}
+.pl{animation:pu 2s ease-in-out infinite}
+@keyframes pu{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.pl{animation:none}}
+@media(max-width:900px){.dg,.tr,.split.open{grid-template-columns:1fr}.panel{position:fixed;inset:0;z-index:20;overflow:auto;border-radius:0}.hs{display:none}.lg1{grid-template-columns:1fr}.lg1 .l{display:none}.top{gap:10px;padding:0 12px}.top input,.brand b{display:none}.kp{position:static;margin:0 14px 14px;flex-direction:row}}
+.ib{position:relative;background:#262D52;border:1px solid #394066;border-radius:7px;width:34px;height:34px;display:grid;place-items:center;color:#fff;cursor:pointer}
+.ib i{position:absolute;top:-6px;right:-6px;background:#D6402B;color:#fff;font:600 10px/16px 'Schibsted Grotesk',sans-serif;min-width:16px;border-radius:8px;text-align:center}
+.dd{position:absolute;right:0;top:42px;width:300px;background:var(--sf);color:var(--tx);border:1px solid var(--bd);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.25);z-index:25}
+.dd div{padding:11px 14px;border-top:1px solid var(--bd);cursor:pointer}
+.dd div:first-child{border-top:0}
+.tb{background:#262D52;color:#fff;border:1px solid #394066;border-radius:7px;padding:7px 11px;cursor:pointer}
+.ts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1B2140;color:#fff;padding:10px 18px;border-radius:8px;z-index:40;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.err{color:#D6402B;font-size:12px;min-height:0}
+.sg.w{width:100%}
+th a:hover{color:var(--tx)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const ST={created:['Created','#7A8499'],transit:['In transit','#2F6FDB'],ofd:['Out for delivery','#8A4FD0'],delivered:['Delivered','#16946F'],delayed:['Delayed','#D6402B']};
+const MAP={'Picked up':'transit','In transit':'transit','Out for delivery':'ofd','Delivered':'delivered','Delayed':'delayed'};
+const CITY={Bengaluru:[77.59,12.97],Hyderabad:[78.48,17.38],Nagpur:[79.09,21.15],Jaipur:[75.79,26.91],Mumbai:[72.88,19.08],Vadodara:[73.18,22.31],Delhi:[77.21,28.61],Chennai:[80.27,13.08],Vijayawada:[80.65,16.51],Bhubaneswar:[85.82,20.3],Kolkata:[88.36,22.57],Pune:[73.86,18.52],Nashik:[73.79,20],Surat:[72.83,21.17],Ahmedabad:[72.57,23.02],Agra:[78.01,27.18],Lucknow:[80.95,26.85],Nellore:[79.99,14.44],Kochi:[76.27,9.93],Coimbatore:[76.96,11.02],Udaipur:[73.71,24.59],Siliguri:[88.43,26.72],Guwahati:[91.74,26.14],Mandya:[76.9,12.52],Mysuru:[76.64,12.3]};
+const MP="M153 50L159 51 159 49 162 49 163 47 171 44 172 43 174 44 179 43 181 45 182 44 184 48 188 48 189 51 191 49 194 50 192 52 191 59 189 62 185 63 185 65 181 66 183 69 180 72 172 73 175 78 173 78 173 82 176 85 180 85 179 87 182 92 180 95 178 94 174 97 171 95 170 92 166 95 167 98 171 103 170 105 172 108 170 110 171 113 173 113 175 111 180 117 182 118 186 118 191 121 191 124 202 129 193 136 194 139 191 141 192 144 190 146 189 150 195 154 196 152 205 157 206 160 208 160 214 165 217 164 222 167 226 167 226 170 233 171 234 173 235 170 242 172 242 171 246 170 248 172 253 172 253 177 257 178 258 180 261 179 261 181 267 179 270 184 272 182 277 183 282 186 287 184 287 186 291 187 298 185 300 187 303 181 302 178 300 176 303 166 302 164 309 161 312 162 312 165 311 169 313 173 310 175 312 176 312 178 313 178 316 180 319 180 326 182 333 179 338 181 352 180 354 179 357 180 358 178 357 174 358 173 356 170 351 170 350 168 351 166 355 167 359 164 362 166 366 163 365 160 369 159 374 154 384 151 389 147 388 145 394 143 395 145 402 146 412 142 416 144 416 145 415 147 417 146 421 152 418 155 419 156 419 154 422 153 425 157 428 157 431 159 431 164 429 164 424 168 428 176 424 175 422 172 415 173 404 182 400 183 399 186 401 191 398 194 399 196 397 199 393 202 392 204 394 206 394 208 390 215 386 225 381 222 377 223 375 221 376 227 375 235 374 237 372 237 371 245 373 249 372 250 371 250 370 253 369 252 369 253 366 250 364 253 360 227 357 228 355 226 356 230 353 233 354 236 351 238 348 234 348 237 347 236 344 228 347 221 350 221 351 219 353 220 352 219 355 220 355 217 358 216 360 211 359 209 363 209 362 207 357 205 334 205 326 203 326 193 324 189 322 193 319 192 316 190 315 187 313 186 315 189 309 189 310 187 306 183 305 185 307 186 307 187 302 190 301 195 304 195 308 200 311 200 312 202 314 204 313 205 306 204 306 208 305 209 302 208 302 210 300 212 305 217 310 218 311 223 308 225 308 228 311 230 310 234 314 234 312 237 314 240 313 244 315 250 314 254 315 258 313 258 312 256 312 258 310 257 311 252 309 251 308 255 307 253 306 254 306 258 306 257 306 259 306 257 304 256 303 259 302 253 303 250 300 249 303 251 297 257 287 259 285 262 284 265 286 270 284 271 287 272 282 274 282 276 283 277 281 278 283 277 279 280 278 282 276 283 277 283 266 287 259 292 246 308 238 312 233 319 220 327 220 329 221 330 221 328 221 329 220 332 221 332 220 334 220 332 220 334 212 338 210 337 206 338 201 347 200 347 199 345 197 344 192 347 189 356 191 364 190 372 193 383 190 396 186 402 185 407 186 428 180 427 181 428 178 429 178 432 173 440 173 442 177 443 172 444 164 447 161 457 154 461 150 461 146 457 140 449 141 448 140 448 137 442 136 432 131 421 130 416 126 407 121 402 116 390 114 378 110 368 111 369 110 368 108 362 106 361 106 360 103 356 103 353 101 351 102 351 97 343 95 337 97 336 95 337 94 335 96 335 94 334 96 333 94 332 94 327 95 327 93 323 94 323 92 322 92 319 93 319 89 309 90 308 91 310 91 308 90 309 89 307 89 304 90 305 88 302 89 300 90 302 89 299 91 297 90 297 90 295 87 299 87 293 89 293 86 291 88 290 86 290 85 285 89 275 88 271 89 271 88 271 88 268 87 269 86 268 88 267 86 266 87 265 85 266 85 264 86 265 84 263 87 261 85 261 86 260 89 257 84 258 85 254 86 253 83 253 84 249 87 250 89 249 83 248 82 249 81 248 80 251 79 252 79 254 78 253 80 258 77 263 78 265 68 269 60 272 50 267 33 248 35 245 34 247 37 246 37 249 41 248 41 246 43 248 44 245 45 247 48 244 50 244 54 238 52 238 51 237 51 238 46 239 44 241 40 241 39 239 37 240 29 235 30 235 28 234 30 233 26 230 28 227 31 224 27 226 26 225 25 229 22 228 25 227 23 227 25 223 31 223 31 218 32 219 33 218 34 219 42 218 44 220 48 220 50 218 56 216 56 219 58 219 64 216 62 216 62 214 63 212 57 202 57 197 52 197 49 193 50 184 46 184 41 181 42 175 53 162 56 162 58 166 60 167 75 163 81 151 89 147 96 133 104 130 102 127 103 125 105 125 110 118 114 116 111 116 112 112 113 111 111 107 113 104 116 102 121 101 123 99 119 95 114 95 114 90 113 91 109 91 103 87 99 86 98 74 96 67 96 64 99 64 100 61 105 59 106 56 100 54 100 52 101 50 96 50 95 48 92 47 92 45 84 45 84 39 90 35 91 32 102 32 99 29 105 30 110 27 112 28 114 26 116 27 117 28 120 27 124 28 124 32 128 31 132 36 142 40 144 45 151 47 153 50ZM382 474L383 477 383 480 382 480 379 476 382 474ZM378 459L377 462 376 460 378 459ZM364 419L365 422 363 425 361 425 361 421 364 419ZM366 399L366 402 367 402 366 404 367 404 365 408 367 408 365 410 363 405 364 403 365 405 366 399ZM368 398L369 399 367 401 366 399 368 398ZM369 389L370 395 369 396 367 396 368 398 366 398 366 393 367 393 366 390 369 389ZM371 379L371 383 369 382 371 384 371 387 370 387 369 386 369 388 367 389 368 383 369 380 371 379ZM302 256L302 258 301 257 302 254 302 256Z";
+const pr=([a,b])=>[(a-68)*14+20,(37.5-b)*15+20];
+const P=c=>pr(CITY[c]);
+const arc=(a,b)=>{const[x1,y1]=P(a),[x2,y2]=P(b),mx=(x1+x2)/2,my=(y1+y2)/2;return `M${x1} ${y1}Q${mx-(y2-y1)*.18} ${my+(x2-x1)*.18} ${x2} ${y2}`};
+const MAJ=['Delhi','Mumbai','Kolkata','Chennai','Bengaluru','Hyderabad'];
+function map(list,hi){
+ let g='',pins='',used=new Set(hi?[]:MAJ);
+ list.forEach(s=>{s.stops.forEach((c,i)=>{if(hi)used.add(c);if(i<s.stops.length-1){const d=i<s.p;g+=`<path d="${arc(c,s.stops[i+1])}" fill="none" stroke="${d?'#F2A100':'var(--mu)'}" stroke-width="${hi?2.6:1.3}"${d?'':' stroke-dasharray="3 4"'} opacity="${hi?1:.6}"/>`}});
+  const[x,y]=P(s.stops[s.p]);pins+=`<g${hi?'':` style="cursor:pointer" onclick="sel='${s.no}';location.hash='shipments'"`}><title>${s.no}, ${s.o} to ${s.d}, ${ST[s.st][0]}</title><circle cx="${x}" cy="${y}" r="${hi?10:8}" fill="${ST[s.st][1]}" opacity=".25" class="pl"/><circle cx="${x}" cy="${y}" r="${hi?5:4}" fill="${ST[s.st][1]}" stroke="var(--sf)" stroke-width="2"/></g>`});
+ const dots=[...used].map(c=>{const[x,y]=P(c);return `<circle cx="${x}" cy="${y}" r="3" fill="var(--tx)"/><text x="${x+7}" y="${y+4}" font-size="11" font-weight="500" fill="var(--tx)">${c}</text>`}).join('');
+ return `<svg viewBox="0 0 460 505" role="img" aria-label="Network map of India with shipment routes"><defs><pattern id="dg" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="var(--bd)"/></pattern></defs><rect width="460" height="505" fill="url(#dg)"/><path d="${MP}" fill="var(--hv)" stroke="var(--bd)" stroke-width="1.5" stroke-linejoin="round"/>${g}${dots}${pins}</svg>`;
+}
+function bc(s){let x=0,r='';for(const ch of s+'~'){const c=ch.charCodeAt(0);for(let k=0;k<6;k++){const w=((c>>k)&1)+1;if(k%2==0)r+=`<rect x="${x}" width="${w}" height="22"/>`;x+=w}x+=2}return `<svg viewBox="0 0 ${x} 22" height="22" width="${x*1.6}" fill="currentColor" style="border:0;border-radius:0;width:auto">${r}</svg>`}
+const raw=[
+['SHP-1042','Bengaluru','Jaipur','Rajesh Textiles',420,'transit',['Bengaluru','Hyderabad','Nagpur','Jaipur'],2,4],
+['SHP-1043','Mumbai','Delhi','Aarav Electronics',185,'ofd',['Mumbai','Vadodara','Jaipur','Delhi'],3,6],
+['SHP-1044','Chennai','Kolkata','Bose Pharma',96,'delivered',['Chennai','Vijayawada','Bhubaneswar','Kolkata'],3,2],
+['SHP-1045','Pune','Ahmedabad','Patel Agro',310,'delayed',['Pune','Nashik','Surat','Ahmedabad'],1,5],
+['SHP-1046','Delhi','Lucknow','Mehra Books',54,'created',['Delhi','Agra','Lucknow'],0,7],
+['SHP-1047','Hyderabad','Chennai','Iyer Auto Parts',780,'transit',['Hyderabad','Nellore','Chennai'],1,6],
+['SHP-1048','Kochi','Bengaluru','Nair Spices',142,'delivered',['Kochi','Coimbatore','Bengaluru'],2,3],
+['SHP-1049','Jaipur','Mumbai','Sharma Ceramics',260,'transit',['Jaipur','Udaipur','Vadodara','Mumbai'],2,5],
+['SHP-1050','Kolkata','Guwahati','Das Tea Co.',505,'delayed',['Kolkata','Siliguri','Guwahati'],1,4],
+['SHP-1051','Bengaluru','Mysuru','Kamath Foods',38,'delivered',['Bengaluru','Mandya','Mysuru'],2,1],
+['SHP-1052','Ahmedabad','Pune','Joshi Chemicals',620,'ofd',['Ahmedabad','Surat','Pune'],2,6],
+['SHP-1053','Lucknow','Delhi','Verma Garments',73,'created',['Lucknow','Agra','Delhi'],0,7]];
+const TM=['09:05','14:20','07:45','11:30'];
+const S=raw.map(([no,o,d,c,w,st,stops,p,day])=>{const s={no,o,d,c,w,st,stops,p,day,ev:[]};
+ stops.slice(0,p+1).forEach((l,i)=>{const z=i==p;const lb=i==0?(st=='created'?'Created':'Picked up'):z&&st=='delivered'?'Delivered':z&&st=='ofd'?'Out for delivery':z&&st=='delayed'?'Delayed':'Departed hub';
+ s.ev.unshift({s:lb,l,t:(day+(i>>1))+' Dec, '+TM[i%4],n:lb=='Delayed'?'Awaiting replacement vehicle':''})});return s});
+const U=[['Moulik Gupta','moulik.gupta@shiptrack.in','Admin','Today, 09:12']];
+let role='Admin',sel=null,q='',fs='',view='all',tab='Timeline',modal=null,sk='no',sd=1,dr=7,bell=false;
+const $=s=>document.querySelector(s);
+const stb=k=>`<span class="st" style="--c:${ST[k][1]}">${ST[k][0]}</span>`;
+const sg=(s,w)=>`<div class="sg${w?' w':''}">${s.stops.map((_,i)=>`<i class="${i<=s.p?'d':''}"></i>`).join('')}</div>`;
+const can=()=>role!='Viewer';
+const hash=()=>location.hash.slice(1)||'login';
+const eta=s=>s.st=='delivered'?'Done':s.st=='ofd'?'Today':(s.day+s.stops.length-1)+' Dec';
+const logo=`<svg width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#F2A100"/><path d="M5 16l5-5 3 3 6-7" fill="none" stroke="#1B2140" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t=='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+function toast(t){const d=document.createElement('div');d.className='ts';d.setAttribute('role','status');d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
+function bellHTML(){const bad=S.filter(s=>s.st=='delayed');return `<span style="position:relative"><button class="ib" id="bl" aria-label="Notifications"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/></svg><i>23</i></button>${bell?`<div class="dd"><div style="cursor:default"><b>Delayed shipments</b></div>${bad.map(s=>`<div onclick="bell=false;sel='${s.no}';location.hash='shipments';render()"><b>${s.no}</b> <span class="mu">${s.o} to ${s.d}</span><br><span style="color:#D6402B">${s.ev[0].n}</span></div>`).join('')}<div class="mu" style="cursor:default">and 21 more on the Shipments page</div></div>`:''}</span>`}
+function render(){
+ const h=hash();
+ if(h=='login'){$('#root').innerHTML=`<div class="lg1"><div class="l"><div><span class="brand">${logo}<b>ShipTrack</b></span><h1>Every consignment, from pickup to doorstep.</h1></div>${map(S)}</div><div class="r"><form onsubmit="event.preventDefault();location.hash='dashboard'"><h1>Sign in</h1><p class="mu">Use your work email to continue.</p><div class="f"><label for="em">Email</label><input id="em" type="email" value="moulik.gupta@shiptrack.in"></div><div class="f"><label for="pw">Password</label><input id="pw" type="password" value="password123"></div><button class="btn" style="width:100%;padding:11px;margin-top:8px">Sign in</button></form></div></div>`;return}
+ const nav=[['dashboard','Dashboard'],['shipments','Shipments']].concat(role=='Admin'?[['users','Users']]:[]);
+ $('#root').innerHTML=`<header class="top"><span class="brand">${logo}<b>ShipTrack</b></span><nav>${nav.map(n=>`<a href="#${n[0]}" class="${h==n[0]?'on':''}">${n[1]}</a>`).join('')}</nav><span class="sp"></span><input id="gs" placeholder="Search shipments, press /" value="${q}"><select id="rl" aria-label="Role">${['Admin','Operator','Viewer'].map(r=>`<option ${r==role?'selected':''}>${r}</option>`).join('')}</select>${bellHTML()}<button class="tb" id="th">${isDark()?'Light':'Dark'} mode</button><span class="av">MG</span></header><div class="page" id="pg"></div>`;
+ $('#rl').onchange=e=>{role=e.target.value;if(hash()=='users'&&role!='Admin')location.hash='dashboard';render()};
+ $('#gs').onkeydown=e=>{if(e.key=='Enter'){q=e.target.value;location.hash='shipments';render()}};
+ $('#bl').onclick=()=>{bell=!bell;render()};$('#th').onclick=()=>{document.documentElement.dataset.theme=isDark()?'light':'dark';render()};
+ ({dashboard:dash,shipments:ships,users:users}[h]||dash)();
+ if(modal)showModal();
+}
+
+function dash(){
+ const v=[41,52,48,60,55,38,44,63,71,66,58,49,77,62],pts=v.map((n,i)=>`${12+i*29},${125-n*1.4}`);
+ const lbl=[[0,'24 Nov'],[6,'30 Nov'],[13,'7 Dec']].map(([i,t])=>`<text x="${12+i*29}" y="148" font-size="11" fill="var(--mu)" text-anchor="${i?i>9?'end':'middle':'start'}">${t}</text>`).join('');
+ const sp=[['created',41],['transit',312],['ofd',37],['delivered',871],['delayed',23]];
+ const hubs=[['Mumbai',91],['Bengaluru',82],['Delhi',74],['Hyderabad',63],['Kolkata',58]];
+ const bad=S.filter(s=>s.st=='delayed');
+ $('#pg').innerHTML=`<div class="hd"><div><h1>Network overview</h1><span class="mu">Monday, 7 December 2026</span></div>${can()?`<button class="btn" onclick="openNew()">New shipment</button>`:''}</div>
+ <div class="dg"><section class="box mp"><div class="mh"><h2>Live network</h2><span class="mu">Active shipments, current position</span></div>${map(S)}<div class="kp"><div><span class="mu">Total</span><b>1,284</b></div><div><span class="mu">In transit</span><b>312</b></div><div><span class="mu">Delivered</span><b>871</b></div><div><span class="mu">Delayed</span><b style="color:#D6402B">23</b></div></div></section>
+ <aside class="col"><div class="box"><div class="pd" style="padding-bottom:6px;display:flex;justify-content:space-between"><h2>Needs attention</h2><a href="#shipments" class="mu" onclick="view='delayed'">View all 23</a></div>${bad.map(s=>`<div class="pd" style="border-top:1px solid var(--bd);cursor:pointer" onclick="sel='${s.no}';location.hash='shipments'"><b>${s.no}</b> <span class="mu">${s.o} to ${s.d}</span><br><span style="color:#D6402B">${s.ev[0].n}</span></div>`).join('')}</div>
+ <div class="box pd"><h2 style="margin-bottom:12px">Recent activity</h2>${[['Moulik Gupta added Nagpur hub to <b>SHP-1042</b>','12 minutes ago'],['Moulik Gupta created <b>SHP-1053</b>','1 hour ago'],['<b>SHP-1051</b> marked Delivered','3 hours ago'],['Moulik Gupta updated <b>SHP-1047</b> to In transit','Yesterday']].map(a=>`<p style="margin:0 0 11px">${a[0]}<br><span class="mu">${a[1]}</span></p>`).join('')}</div></aside></div>
+ <div class="tr"><div class="box pd"><h2>Deliveries, last 14 days</h2><svg viewBox="0 0 420 155" width="100%" role="img" aria-label="Deliveries per day"><polygon points="12,125 ${pts.join(' ')} ${12+13*29},125" fill="#F2A100" opacity=".18"/><polyline points="${pts.join(' ')}" fill="none" stroke="#F2A100" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${12+13*29}" cy="${125-62*1.4}" r="4.5" fill="#F2A100"/><line x1="12" x2="410" y1="125" y2="125" stroke="var(--bd)"/>${lbl}</svg></div>
+ <div class="box pd"><h2>Shipments by status</h2><div style="display:flex;height:12px;border-radius:6px;overflow:hidden;margin:16px 0 12px">${sp.map(([k,n])=>`<div style="width:${n/12.84}%;background:${ST[k][1]}"></div>`).join('')}</div>${sp.map(([k,n])=>`<div style="display:flex;justify-content:space-between;padding:3px 0">${stb(k)}<b>${n}</b></div>`).join('')}</div>
+ <div class="box pd"><h2>Hub load</h2><div style="margin-top:12px">${hubs.map(([n,p])=>`<div style="margin-bottom:11px"><div style="display:flex;justify-content:space-between"><span>${n}</span><b>${p}%</b></div><div style="height:6px;border-radius:3px;background:var(--bd);margin-top:4px"><div style="width:${p}%;height:100%;border-radius:3px;background:${p>=90?'#D6402B':'#F2A100'}"></div></div></div>`).join('')}</div></div></div>`;
+}
+
+const SK={no:s=>s.no,o:s=>s.o,c:s=>s.c,w:s=>s.w,st:s=>Object.keys(ST).indexOf(s.st),eta:s=>s.st=='delivered'?0:s.st=='ofd'?7:s.day+s.stops.length-1};
+function srt(k){sd=sk==k?-sd:1;sk=k;tbl()}
+function list(){return S.filter(s=>(view=='all'||(view=='delayed'&&s.st=='delayed')||(view=='today'&&s.day==7))&&(!fs||s.st==fs)&&s.day>7-dr&&(!q||(s.no+s.o+s.d+s.c).toLowerCase().includes(q.toLowerCase())))}
+function tbl(){
+ const L=list().sort((a,b)=>{const x=SK[sk](a),y=SK[sk](b);return(x>y?1:x<y?-1:0)*sd});
+ const th=(k,l,c)=>`<th class="${c||''}"><a onclick="srt('${k}')" style="cursor:pointer">${l}${sk==k?(sd>0?' ▲':' ▼'):''}</a></th>`;
+ $('#tb').innerHTML=`<table><thead><tr>${th('no','Shipment')}${th('o','Route')}${th('c','Consignee','hs')}${th('w','Weight','hs')}${th('st','Status')}${th('eta','ETA')}</tr></thead><tbody>${L.map(s=>`<tr class="${sel==s.no?'sel':''}" onclick="pick('${s.no}')"><td><b>${s.no}</b></td><td>${s.o} to ${s.d}${sg(s)}</td><td class="hs">${s.c}</td><td class="hs">${s.w} kg</td><td>${stb(s.st)}</td><td>${eta(s)}</td></tr>`).join('')||`<tr><td colspan="6" class="mu" style="padding:30px;text-align:center;cursor:default">No shipments match these filters. <a style="color:var(--tx);text-decoration:underline" onclick="q='';fs='';dr=7;view='all';render()">Clear filters</a></td></tr>`}</tbody></table>`;
+ $('#cnt').textContent=`${L.length} of 1,284 shipments`;
+}
+function ships(){
+ $('#pg').innerHTML=`<div class="hd"><div><h1>Shipments</h1><span class="mu">Select a shipment to see its route and timeline</span></div>${can()?`<button class="btn" onclick="openNew()">New shipment</button>`:''}</div>
+ <div class="split ${sel?'open':''}"><div class="box"><div class="tabs" style="padding:0 8px;margin:0">${[['all','All'],['delayed','Delayed'],['today','Created today']].map(([k,l])=>`<a class="${view==k?'on':''}" onclick="view='${k}';render()">${l}</a>`).join('')}</div>
+ <div class="bar"><input id="q" placeholder="Search by number, city or consignee" value="${q}"><select id="fs"><option value="">All statuses</option>${Object.keys(ST).map(k=>`<option value="${k}" ${fs==k?'selected':''}>${ST[k][0]}</option>`).join('')}</select><select id="dr" aria-label="Date range"><option value="7" ${dr==7?'selected':''}>Last 7 days</option><option value="3" ${dr==3?'selected':''}>Last 3 days</option><option value="1" ${dr==1?'selected':''}>Today</option></select><span class="mu" style="margin-left:auto" id="cnt"></span></div><div class="tw" id="tb"></div></div>
+ ${sel?`<aside class="box panel" id="dt"></aside>`:''}</div>`;
+ $('#q').oninput=e=>{q=e.target.value;tbl()};$('#fs').onchange=e=>{fs=e.target.value;tbl()};$('#dr').onchange=e=>{dr=+e.target.value;tbl()};
+ tbl();if(sel)dtl();
+}
+function pick(n){sel=n;tab='Timeline';render()}
+function dtl(){
+ const s=S.find(x=>x.no==sel);
+ const body={Timeline:`${can()?`<div class="ef" style="margin-bottom:14px"><select id="es">${Object.keys(MAP).map(k=>`<option>${k}</option>`).join('')}</select><input id="el" placeholder="Location"><button class="btn" onclick="addEv()">Add event</button></div>`:''}<ul class="tl">${s.ev.map(e=>`<li><b>${e.s}</b>, ${e.l}<br><span class="mu">${e.t}${e.n?', '+e.n:''}</span></li>`).join('')}</ul>`,
+ Details:`<dl class="dl"><dt>Origin</dt><dd>${s.o}</dd><dt>Destination</dt><dd>${s.d}</dd><dt>Consignee</dt><dd>${s.c}</dd><dt>Weight</dt><dd>${s.w} kg</dd><dt>Created by</dt><dd>Moulik Gupta</dd><dt>Created on</dt><dd>${s.day} Dec 2026</dd></dl>`,
+ Documents:`<table><tbody><tr style="cursor:default"><td>Invoice-${s.no.slice(4)}.pdf</td><td class="mu">182 KB</td></tr><tr style="cursor:default"><td>Proof-of-pickup.jpg</td><td class="mu">640 KB</td></tr></tbody></table>${can()?`<button class="btn g" style="margin-top:12px">Upload file</button>`:''}`}[tab];
+ $('#dt').innerHTML=`<div class="ph"><div><h2 class="big">${s.no}</h2>${stb(s.st)}</div><button class="btn g" style="height:34px" onclick="sel=null;render()">Close</button></div><div class="bc">${bc(s.no)}</div>${map([s],s.no)}<p class="mu" style="margin:10px 0 6px">${s.o} to ${s.d} for ${s.c}, ${s.w} kg</p>${sg(s,1)}<p style="margin:6px 0 0">Stop ${s.p+1} of ${s.stops.length}, ETA ${eta(s)}</p><div class="tabs">${['Timeline','Details','Documents'].map(t=>`<a class="${tab==t?'on':''}" onclick="tab='${t}';dtl()">${t}</a>`).join('')}</div>${body}`;
+}
+function addEv(){
+ const s=S.find(x=>x.no==sel),lb=$('#es').value,l=$('#el').value.trim()||s.stops[Math.min(s.p+1,s.stops.length-1)];
+ s.ev.unshift({s:lb,l,t:'7 Dec, 16:45',n:''});s.st=MAP[lb];if(s.p<s.stops.length-1)s.p++;render();toast('Event added to '+s.no);
+}
+function users(){
+ $('#pg').innerHTML=`<div class="hd"><div><h1>Users</h1><span class="mu">Create accounts and assign roles</span></div><button class="btn" onclick="openUser()">Create user</button></div><div class="box tw"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Last sign-in</th></tr></thead><tbody>${U.map(u=>`<tr style="cursor:default"><td><b>${u[0]}</b></td><td>${u[1]}</td><td><span class="rl">${u[2]}</span></td><td>${u[3]}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function openNew(){modal={t:'New shipment',f:[['o','Origin'],['d','Destination'],['c','Consignee'],['w','Weight (kg)','number']],v:v=>{const e={};if(!CITY[v.o])e.o='Choose a city from the list';if(!CITY[v.d])e.d='Choose a city from the list';else if(v.d==v.o)e.d='Destination must differ from origin';if(!v.c)e.c='Enter the consignee name';if(!(+v.w>0))e.w='Weight must be a positive number';return e},ok:v=>{S.unshift({no:'SHP-'+(1042+S.length),o:v.o,d:v.d,c:v.c,w:+v.w,st:'created',stops:[v.o,v.d],p:0,day:7,ev:[{s:'Created',l:v.o,t:'7 Dec, 16:45',n:''}]});sel=null}};render()}
+function openUser(){modal={t:'Create user',f:[['n','Full name'],['e','Email','email'],['r','Role',['Admin','Operator','Viewer']]],v:v=>{const e={};if(!v.n)e.n='Enter the full name';if(!/^\S+@\S+\.\S+$/.test(v.e))e.e='Enter a valid email address';else if(U.some(u=>u[1]==v.e))e.e='This email already has an account';return e},ok:v=>{U.unshift([v.n,v.e,v.r,'Never'])}};render()}
+function showModal(){
+ const m=modal,o=document.createElement('div');o.className='ov';
+ o.innerHTML=`<div class="box md"><h2>${m.t}</h2>${m.f.map(([id,l,t])=>`<div class="f"><label for="m_${id}">${l}</label>${Array.isArray(t)?`<select id="m_${id}">${t.map(x=>`<option>${x}</option>`).join('')}</select>`:`<input id="m_${id}" type="${t||'text'}"${id=='o'||id=='d'?' list="cl"':''}>`}<div class="err" id="e_${id}"></div></div>`).join('')}<datalist id="cl">${Object.keys(CITY).map(c=>`<option>${c}</option>`).join('')}</datalist><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn g" id="mc">Cancel</button><button class="btn" id="mk">Save</button></div></div>`;
+ document.body.appendChild(o);
+ $('#mc').onclick=()=>{modal=null;o.remove()};
+ $('#mk').onclick=()=>{const v={};m.f.forEach(([id])=>v[id]=$('#m_'+id).value.trim());const e=m.v(v);m.f.forEach(([id])=>$('#e_'+id).textContent=e[id]||'');if(Object.keys(e).length)return;m.ok(v);toast(m.t=='Create user'?'User created':'Shipment created');modal=null;o.remove();render()};
+ o.querySelector('input,select').focus();
+}
+addEventListener('hashchange',render);
+addEventListener('keydown',e=>{if(e.key=='/'&&!/INPUT|SELECT/.test(document.activeElement.tagName)){const g=$('#gs');if(g){e.preventDefault();g.focus()}}if(e.key=='Escape'){if(modal){modal=null;document.querySelector('.ov')?.remove()}else if(sel||bell){sel=null;bell=false;render()}}});
+render();
+</script>
+</body>
+</html>

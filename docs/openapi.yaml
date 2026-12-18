@@ -1,0 +1,736 @@
+openapi: 3.1.0
+info:
+  title: ShipTrack API
+  version: 0.1.0
+  description: |
+    Contract for the ShipTrack REST API (ADVANCED_TRACK.md A-01).
+    `ARCHITECTURE.md §6` is the human summary; any API change updates both in the same PR.
+
+    **Phase 2 (in progress):** every endpoint except `/health` and `/auth/login` requires
+    `Authorization: Bearer <jwt>` (from `/auth/login`). Data comes from PostgreSQL.
+    Endpoints are added here as they are implemented.
+  license:
+    name: Internal
+    identifier: UNLICENSED
+servers:
+  - url: http://localhost:4000/api
+    description: Local development (backend `npm run dev`)
+tags:
+  - name: health
+    description: Liveness
+  - name: auth
+    description: Sign in and current user
+  - name: hubs
+    description: Hub cities (reference data)
+  - name: shipments
+    description: Shipments and their timeline
+  - name: dashboard
+    description: Overview counts and panels
+  - name: users
+    description: User management (admin only)
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [health]
+      operationId: getHealth
+      security: []  # public
+      summary: Liveness check
+      description: Not wrapped in `data`. The database check (`db`, 503 when down) is added in Phase 2.
+      responses:
+        '200':
+          description: API is running
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, uptimeSeconds]
+                properties:
+                  status: { type: string, const: ok }
+                  uptimeSeconds: { type: integer, minimum: 0 }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      security: []  # public
+      summary: Sign in and get a JWT
+      description: Unknown email, wrong password and deactivated user all return the same 401.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, maxLength: 254, description: Trimmed and lowercased by the server. }
+                password: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [token, expiresAt, user]
+                    properties:
+                      token: { type: string }
+                      expiresAt: { type: string, format: date-time }
+                      user: { $ref: '#/components/schemas/CurrentUser' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429':
+          description: 'More than 10 attempts in 15 minutes for this IP + email (code RATE_LIMITED). Retry-After header says when to try again.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /auth/me:
+    get:
+      tags: [auth]
+      operationId: getCurrentUser
+      summary: The signed-in user (role re-read from the database)
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/CurrentUser' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /hubs:
+    get:
+      tags: [hubs]
+      operationId: listHubs
+      summary: Active hubs with coordinates, sorted by name
+      responses:
+        '200':
+          description: Hub list (no pagination)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Hub' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /shipments:
+    get:
+      tags: [shipments]
+      operationId: listShipments
+      summary: List shipments (search, filters, sort, pagination)
+      parameters:
+        - name: q
+          in: query
+          description: Case-insensitive match on shipment number, origin, destination, consignee.
+          schema: { type: string, maxLength: 100 }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ShipmentStatus' }
+        - name: from
+          in: query
+          description: First creation day to include (APP_TIMEZONE), inclusive. Must be on or before `to`.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Last creation day to include (APP_TIMEZONE), inclusive.
+          schema: { type: string, format: date }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: sortBy
+          in: query
+          description: |
+            `status` sorts in lifecycle order. `expectedDeliveryDate` puts delivered first,
+            then by date, shipments without a date last.
+          schema:
+            type: string
+            enum: [createdAt, shipmentNo, origin, consignee, weightKg, status, expectedDeliveryDate]
+            default: createdAt
+        - name: sortDir
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
+      responses:
+        '200':
+          description: One page of shipments. A page beyond the last returns an empty `data` with correct `meta`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Shipment' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [shipments]
+      operationId: createShipment
+      summary: Create a shipment
+      description: |
+        Creates the shipment with status `created`, `currentLocation` = origin,
+        and its first timeline event. Numbers are unique and increasing (`SHP-1001`, `SHP-1002`, ...).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateShipmentInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ShipmentWithEvents' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /shipments/{id}:
+    get:
+      tags: [shipments]
+      operationId: getShipment
+      summary: Shipment with its timeline (newest event first)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: The shipment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ShipmentWithEvents' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [shipments]
+      operationId: updateShipment
+      summary: Edit shipment details (not the status)
+      description: |
+        Admin and operator only. Send only the fields to change (at least one).
+        Origin and destination can change only while the status is created; otherwise 409 LOCKED_FIELD.
+        Status and location change only through events. Last write wins (no version check yet).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                origin: { type: string, description: Active hub name. }
+                destination: { type: string, description: 'Active hub name, different from origin.' }
+                consignee: { type: string, minLength: 2, maxLength: 120 }
+                weightKg: { type: number, exclusiveMinimum: 0, maximum: 100000, multipleOf: 0.01 }
+                expectedDeliveryDate:
+                  type: [string, 'null']
+                  format: date
+                  description: Today or later (APP_TIMEZONE); null clears it.
+      responses:
+        '200':
+          description: The updated shipment (without events)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Shipment' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Origin or destination changed after the shipment left its origin (code LOCKED_FIELD).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /shipments/{id}/events:
+    post:
+      tags: [shipments]
+      operationId: addShipmentEvent
+      summary: Add a tracking event (the only way a status changes)
+      description: |
+        Admin and operator only. Runs in one transaction with the shipment row locked.
+        Allowed transitions (F-07): created → in_transit; in_transit → in_transit, out_for_delivery,
+        delayed, delivered; out_for_delivery → delayed, delivered; delayed → in_transit,
+        out_for_delivery; delivered is final. Anything else returns 409 INVALID_STATUS_TRANSITION.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status, location]
+              properties:
+                status: { type: string, enum: [in_transit, out_for_delivery, delivered, delayed] }
+                location: { type: string, description: Must be an active hub name. }
+                remarks: { type: string, maxLength: 500, description: 'Required (at least 3 characters) when status is delayed.' }
+                eventTime:
+                  type: string
+                  format: date-time
+                  description: Defaults to now. Not earlier than the latest event, not more than 5 minutes in the future.
+      responses:
+        '201':
+          description: Event added
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [event, shipment]
+                    properties:
+                      event: { $ref: '#/components/schemas/Event' }
+                      shipment: { $ref: '#/components/schemas/Shipment' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Transition not allowed from the current status (code INVALID_STATUS_TRANSITION).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /dashboard/summary:
+    get:
+      tags: [dashboard]
+      operationId: getDashboardSummary
+      summary: Counts and panels for the dashboard (F-08)
+      description: All roles. Dates are calendar days in APP_TIMEZONE.
+      responses:
+        '200':
+          description: The summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/DashboardSummary' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /dashboard/map:
+    get:
+      tags: [dashboard]
+      operationId: getDashboardMap
+      summary: Shipments still on the move, for the network map (E-02)
+      description: All roles. Up to 100 non-delivered shipments, most recently updated first.
+      responses:
+        '200':
+          description: The shipments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required: [id, shipmentNo, origin, destination, status, currentLocation]
+                      properties:
+                        id: { type: integer }
+                        shipmentNo: { type: string }
+                        origin: { type: string }
+                        destination: { type: string }
+                        status: { $ref: '#/components/schemas/ShipmentStatus' }
+                        currentLocation: { type: string }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: All users, admins first then by name (admin only)
+      responses:
+        '200':
+          description: The users (never includes password hashes)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [users]
+      operationId: createUser
+      summary: Create a user (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, email, password, role]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 100, description: Trimmed. }
+                email: { type: string, format: email, maxLength: 254, description: 'Trimmed and stored lower-case; unique ignoring case.' }
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 72
+                  description: At least one letter and one digit. 72 is the bcrypt limit.
+                role: { type: string, enum: [admin, operator, viewer] }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Email already used (code CONFLICT, details on field email).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /users/{id}:
+    patch:
+      tags: [users]
+      operationId: updateUser
+      summary: Change name, role or active flag (admin only)
+      description: |
+        An admin cannot change their own role or active flag (409 CONFLICT).
+        At least one active admin always remains (409 CONFLICT). Admin rows are locked during the
+        change, so two admins demoting each other at once cannot leave zero admins; the second
+        request gets 403 because its sender is no longer an admin.
+        A deactivated user cannot sign in, and their existing token stops working at once.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 2, maxLength: 100 }
+                role: { type: string, enum: [admin, operator, viewer] }
+                isActive: { type: boolean }
+      responses:
+        '200':
+          description: The updated user
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Own role/active flag, or the last active admin (code CONFLICT).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    CurrentUser:
+      type: object
+      required: [id, name, email, role]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, operator, viewer] }
+    Hub:
+      type: object
+      required: [id, name, state, lat, lng]
+      properties:
+        id: { type: integer }
+        name: { type: string, examples: [Bengaluru] }
+        state: { type: ['string', 'null'] }
+        lat: { type: number, examples: [12.97] }
+        lng: { type: number, examples: [77.59] }
+    ShipmentStatus:
+      type: string
+      enum: [created, in_transit, out_for_delivery, delivered, delayed]
+      description: UI labels Created, In transit, Out for delivery, Delivered, Delayed.
+
+    UserRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+
+    Shipment:
+      type: object
+      required: [id, shipmentNo, origin, destination, consignee, weightKg, status, currentLocation,
+        expectedDeliveryDate, createdBy, createdAt, updatedAt]
+      properties:
+        id: { type: integer, examples: [42] }
+        shipmentNo: { type: string, examples: [SHP-1042] }
+        origin: { type: string, examples: [Bengaluru] }
+        destination: { type: string, examples: [Jaipur] }
+        consignee: { type: string, examples: [Rajesh Textiles] }
+        weightKg: { type: number, examples: [420] }
+        status: { $ref: '#/components/schemas/ShipmentStatus' }
+        currentLocation: { type: string, examples: [Hyderabad] }
+        expectedDeliveryDate: { type: [string, 'null'], format: date }
+        createdBy: { $ref: '#/components/schemas/UserRef' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    Event:
+      type: object
+      required: [id, status, location, remarks, eventTime, createdBy]
+      properties:
+        id: { type: integer }
+        status: { $ref: '#/components/schemas/ShipmentStatus' }
+        location: { type: string }
+        remarks: { type: [string, 'null'] }
+        eventTime: { type: string, format: date-time }
+        createdBy: { $ref: '#/components/schemas/UserRef' }
+
+    ShipmentWithEvents:
+      allOf:
+        - $ref: '#/components/schemas/Shipment'
+        - type: object
+          required: [events]
+          properties:
+            events:
+              type: array
+              items: { $ref: '#/components/schemas/Event' }
+
+    CreateShipmentInput:
+      type: object
+      additionalProperties: false
+      required: [origin, destination, consignee, weightKg]
+      properties:
+        origin:
+          type: string
+          description: Must be an active hub name (exact match after trim).
+          examples: [Bengaluru]
+        destination:
+          type: string
+          description: Must be an active hub name and differ from origin.
+          examples: [Jaipur]
+        consignee: { type: string, minLength: 2, maxLength: 120, description: Trimmed. }
+        weightKg:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 100000
+          multipleOf: 0.01
+          description: A JSON number with at most 2 decimals. Strings are rejected.
+        expectedDeliveryDate:
+          type: string
+          format: date
+          description: Today or later (APP_TIMEZONE).
+
+    User:
+      type: object
+      required: [id, name, email, role, isActive, lastLoginAt, createdAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, operator, viewer] }
+        isActive: { type: boolean }
+        lastLoginAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    DashboardSummary:
+      type: object
+      required: [totals, deliveriesPerDay, needsAttention, recentActivity, hubLoad]
+      properties:
+        totals:
+          type: object
+          required: [total, created, inTransit, outForDelivery, delivered, delayed]
+          properties:
+            total: { type: integer }
+            created: { type: integer }
+            inTransit: { type: integer }
+            outForDelivery: { type: integer }
+            delivered: { type: integer }
+            delayed: { type: integer }
+        deliveriesPerDay:
+          type: array
+          description: Exactly 14 days ending today, oldest first; days without deliveries have count 0.
+          items:
+            type: object
+            required: [date, count]
+            properties:
+              date: { type: string, format: date }
+              count: { type: integer }
+        needsAttention:
+          type: array
+          description: Up to 5 delayed shipments, most recently updated first; remarks from the latest event.
+          items:
+            type: object
+            required: [id, shipmentNo, origin, destination, remarks]
+            properties:
+              id: { type: integer }
+              shipmentNo: { type: string }
+              origin: { type: string }
+              destination: { type: string }
+              remarks: { type: [string, 'null'] }
+        recentActivity:
+          type: array
+          description: The latest 10 events across all shipments.
+          items:
+            type: object
+            required: [eventId, userName, shipmentId, shipmentNo, status, location, eventTime]
+            properties:
+              eventId: { type: integer }
+              userName: { type: string }
+              shipmentId: { type: integer }
+              shipmentNo: { type: string }
+              status: { $ref: '#/components/schemas/ShipmentStatus' }
+              location: { type: string }
+              eventTime: { type: string, format: date-time }
+        hubLoad:
+          type: array
+          description: Top 5 hubs by non-delivered shipments at that current location.
+          items:
+            type: object
+            required: [hub, activeShipments]
+            properties:
+              hub: { type: string }
+              activeShipments: { type: integer }
+
+    PageMeta:
+      type: object
+      required: [page, pageSize, total, totalPages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code:
+              type: string
+              enum: [VALIDATION_ERROR, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT,
+                INVALID_STATUS_TRANSITION, LOCKED_FIELD, RATE_LIMITED, INTERNAL_ERROR, SERVICE_UNAVAILABLE]
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                required: [field, message]
+                properties:
+                  field: { type: string, description: 'Dotted camelCase path, for example weightKg' }
+                  message: { type: string }
+            requestId: { type: string, description: Same value as the X-Request-Id response header. }
+
+  responses:
+    Unauthenticated:
+      description: Missing, invalid or expired token, or deactivated user (code UNAUTHENTICATED).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Signed in, but the role may not do this (code FORBIDDEN).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationError:
+      description: Invalid input (code VALIDATION_ERROR), with one entry per problem in `details`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Not found (code NOT_FOUND).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalError:
+      description: Unexpected server error (code INTERNAL_ERROR). No internal details are exposed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }

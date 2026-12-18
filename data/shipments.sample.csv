@@ -1,0 +1,31 @@
+shipment_no,origin,destination,consignee,weight_kg,status
+SHP-1001,Bengaluru,Jaipur,Rajesh Textiles,420,in_transit
+SHP-1002,Mumbai,Delhi,Sharma Electronics,135.5,delivered
+SHP-1003,Chennai,Kolkata,Eastern Agro Foods,980,out_for_delivery
+SHP-1004,Hyderabad,Pune,Deccan Pharma Supplies,62.25,created
+SHP-1005,Delhi,Lucknow,Awadh Handlooms,310,delivered
+SHP-1006,Ahmedabad,Surat,Gujarat Diamond Tools,18,delayed
+SHP-1007,Kochi,Coimbatore,Malabar Spices Co,540,in_transit
+SHP-1008,Kolkata,Guwahati,Brahmaputra Tea Traders,1200,delivered
+SHP-1009,Pune,Nashik,Sahyadri Auto Parts,75,created
+SHP-1010,Jaipur,Udaipur,Mewar Marble House,2350,in_transit
+SHP-1011,Vadodara,Mumbai,Baroda Chemicals,640,out_for_delivery
+SHP-1012,Bhubaneswar,Vijayawada,Kalinga Steel Works,1875.5,delivered
+SHP-1013,Nagpur,Hyderabad,Orange City Foods,260,delayed
+SHP-1014,Mysuru,Bengaluru,Mysore Silk Emporium,45.75,delivered
+SHP-1015,Agra,Delhi,Taj Leather Goods,150,in_transit
+SHP-1016,Siliguri,Kolkata,Himalayan Tea Estates,890,created
+SHP-1017,Nellore,Chennai,Coastal Aqua Exports,720,out_for_delivery
+SHP-1018,Surat,Ahmedabad,Tapti Synthetics,430,delivered
+SHP-1019,Lucknow,Agra,Nawab Furnishings,215,in_transit
+SHP-1020,Coimbatore,Kochi,Kovai Pumps Ltd,1340,delivered
+SHP-1021,Mandya,Mysuru,Cauvery Sugar Mills,2600,created
+SHP-1022,Vijayawada,Hyderabad,Krishna Rice Traders,1550,in_transit
+SHP-1023,Delhi,Jaipur,Capital Book Distributors,88.5,delayed
+SHP-1024,Mumbai,Pune,Konkan Logistics Supplies,365,out_for_delivery
+SHP-1025,Guwahati,Siliguri,Assam Bamboo Crafts,120,delivered
+SHP-1026,Udaipur,Ahmedabad,Lakecity Handicrafts,95,in_transit
+SHP-1027,Chennai,Bengaluru,Marina Medical Devices,38.4,created
+SHP-1028,Hyderabad,Nagpur,Charminar Bangles,27,delivered
+SHP-1029,Nashik,Mumbai,Godavari Grapes Co-op,1450,in_transit
+SHP-1030,Kolkata,Bhubaneswar,Howrah Jute Mills,1980,created

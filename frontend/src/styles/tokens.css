@@ -1,0 +1,66 @@
+/*
+  Design tokens (IMPLEMENTATION.md §7.3). Defined once; components use only these variables.
+  Mapping to the mockup's short names:
+    --color-ink = --ink   --color-bg = --bg   --color-surface = --sf   --color-border = --bd
+    --color-text = --tx   --color-muted = --mu  --color-accent = --ac  --color-accent-soft = --acs
+    --color-hover = --hv
+*/
+:root {
+  --color-ink: #1b2140;
+  --color-bg: #eceef3;
+  --color-surface: #ffffff;
+  --color-border: #dce0e8;
+  --color-text: #1b2140;
+  /* Mockup #68718a was 4.19:1 on --color-bg; darkened slightly to pass 4.5:1 (IMPLEMENTATION.md §7.8). */
+  --color-muted: #616a83;
+  --color-accent: #f2a100;
+  --color-accent-soft: #fff3d6;
+  --color-hover: #f5f6f9;
+  --color-on-ink: #ffffff;
+  /* Controls on the dark top bar (mockup: search, theme toggle, bell); the bar is dark in both themes. */
+  --color-ink-raised: #262d52;
+  --color-ink-line: #394066;
+  --color-on-ink-muted: #aeb6d3;
+  --color-on-accent: #1b2140;
+  /* Error text; not in the mockup. Dark value is lighter so it keeps 4.5:1 contrast on the dark surface. */
+  --color-danger: #c4351f;
+  /* Focus ring. Amber is only 2.1:1 on white, below the 3:1 needed, so light theme uses a darker amber. */
+  --color-focus: #a86e00;
+
+  /* Status colours: same in both themes, always shown with a text label. */
+  --status-created: #7a8499;
+  --status-in-transit: #2f6fdb;
+  /* Mockup #8a4fd0 was too close to in-transit blue (ΔE 13.1, deuteranopia 2.2) for the dashboard's
+     status bar; #ad3fa6 passes the dataviz palette checks on both themes' surfaces. */
+  --status-out-for-delivery: #ad3fa6;
+  --status-delivered: #16946f;
+  --status-delayed: #d6402b;
+
+  --font-family: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-size-base: 14px;
+  --font-size-page-title: 22px;
+  --font-size-section-title: 15px;
+
+  --radius-control: 7px;
+  --radius-card: 10px;
+  --space-gap: 16px;
+  --topbar-height: 56px;
+  --content-max-width: 1360px;
+
+  color-scheme: light;
+}
+
+/* Dark theme: set by ThemeContext as <html data-theme="dark">. */
+:root[data-theme='dark'] {
+  --color-bg: #0e1222;
+  --color-surface: #171c33;
+  --color-border: #2a3150;
+  --color-text: #e8ebf5;
+  --color-muted: #98a1bc;
+  --color-accent-soft: #3a2f10;
+  --color-hover: #121730;
+  --color-danger: #ff7a66;
+  --color-focus: #f2a100;
+
+  color-scheme: dark;
+}
