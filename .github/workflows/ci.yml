@@ -51,7 +51,7 @@ jobs:
       DATABASE_URL_TEST: postgres://shiptrack@localhost:5432/shiptrack_test
       # JWT_SECRET is not set here: tests/setupEnv.js supplies a test-only value.
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
@@ -87,7 +87,7 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
@@ -127,7 +127,7 @@ jobs:
     env:
       E2E_DATABASE_URL: postgres://shiptrack@localhost:5432/shiptrack_test
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
