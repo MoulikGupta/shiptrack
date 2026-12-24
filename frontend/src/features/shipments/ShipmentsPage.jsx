@@ -21,16 +21,20 @@ import { PAGE_SIZE, useShipmentFilters } from './useShipmentFilters';
 import { rangeToDates } from '../../utils/dateRange';
 import { formatShortDate, formatWeight } from '../../utils/format';
 
-// Shortcut buttons that set filters (mockup tabs: All / Delayed / Created today).
+// Shortcut buttons that set filters (mockup tabs: All / Delayed / Created today; At risk from A-16).
 const SHORTCUTS = [
-  { id: 'all', label: 'All', filters: { status: '', range: '', q: '' } },
-  { id: 'delayed', label: 'Delayed', filters: { status: 'delayed', range: '', q: '' } },
-  { id: 'today', label: 'Created today', filters: { status: '', range: 'today', q: '' } },
+  { id: 'all', label: 'All', filters: { status: '', range: '', q: '', atRisk: false } },
+  { id: 'delayed', label: 'Delayed', filters: { status: 'delayed', range: '', q: '', atRisk: false } },
+  { id: 'today', label: 'Created today', filters: { status: '', range: 'today', q: '', atRisk: false } },
+  { id: 'atRisk', label: 'At risk', filters: { status: '', range: '', q: '', atRisk: true } },
 ];
 
-function activeShortcut({ q, status, range }) {
-  return SHORTCUTS.find((s) => s.filters.q === q && s.filters.status === status && s.filters.range === range)?.id;
+function activeShortcut(filters) {
+  return SHORTCUTS.find((s) => Object.entries(s.filters).every(([key, value]) => filters[key] === value))?.id;
 }
+
+// The API only takes atRisk=true; without the filter the parameter is left out.
+const atRiskQuery = (atRisk) => (atRisk ? { atRisk: 'true' } : {});
 
 // Today as YYYY-MM-DD in the browser's timezone ('en-CA' formats dates that way).
 const todayString = () => new Date().toLocaleDateString('en-CA');
@@ -53,10 +57,20 @@ export default function ShipmentsPage() {
   const navigate = useNavigate();
   const { filters, updateFilters, clearFilters, hasFilters } = useShipmentFilters();
 
-  const { q, status, range, page, sortBy, sortDir } = filters;
+  const { q, status, range, atRisk, page, sortBy, sortDir } = filters;
   const fetchList = useCallback(
-    () => listShipments({ q, status, ...rangeToDates(range), page, pageSize: PAGE_SIZE, sortBy, sortDir }),
-    [q, status, range, page, sortBy, sortDir],
+    () =>
+      listShipments({
+        q,
+        status,
+        ...rangeToDates(range),
+        ...atRiskQuery(atRisk),
+        page,
+        pageSize: PAGE_SIZE,
+        sortBy,
+        sortDir,
+      }),
+    [q, status, range, atRisk, page, sortBy, sortDir],
   );
   const list = useApi(fetchList);
   // Overall total for "N of TOTAL shipments"; one row is enough to read meta.total.
@@ -143,7 +157,21 @@ export default function ShipmentsPage() {
       className: 'hide-narrow',
       render: (s) => formatWeight(s.weightKg),
     },
-    { key: 'status', header: 'Status', sortKey: 'status', render: (s) => <StatusBadge status={s.status} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      sortKey: 'status',
+      render: (s) => (
+        <>
+          <StatusBadge status={s.status} />
+          {s.atRisk && (
+            <span className="risk-tag" title="Planned route predicts arrival after the ETA">
+              At risk
+            </span>
+          )}
+        </>
+      ),
+    },
     { key: 'eta', header: 'ETA', sortKey: 'expectedDeliveryDate', render: (s) => <EtaCell shipment={s} /> },
   ];
 
@@ -161,7 +189,9 @@ export default function ShipmentsPage() {
         </div>
         <div className="page__actions">
           {/* The export uses the filters and sort on screen, but every page (E-05). */}
-          {isAdmin(user) && <ExportCsvButton query={{ q, status, ...rangeToDates(range), sortBy, sortDir }} />}
+          {isAdmin(user) && (
+            <ExportCsvButton query={{ q, status, ...rangeToDates(range), ...atRiskQuery(atRisk), sortBy, sortDir }} />
+          )}
           {canManageShipments(user) && (
             <Link to="/shipments/import" className="button">
               Import CSV

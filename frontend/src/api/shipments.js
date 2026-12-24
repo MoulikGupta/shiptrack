@@ -1,6 +1,6 @@
 import { request } from './client';
 
-/** @param {{ page?, pageSize?, q?, status?, from?, to?, sortBy?, sortDir? }} params */
+/** @param {{ page?, pageSize?, q?, status?, from?, to?, atRisk?: 'true', sortBy?, sortDir? }} params */
 export function listShipments(params) {
   return request('GET', '/shipments', { query: params });
 }

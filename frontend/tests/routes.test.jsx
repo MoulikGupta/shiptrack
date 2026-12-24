@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ThemeProvider } from '../src/theme/ThemeContext';
 import { ToastProvider } from '../src/toast/ToastContext';
@@ -13,6 +13,7 @@ vi.mock('../src/api/shipments', () => ({ listShipments: vi.fn(() => new Promise(
 vi.mock('../src/api/dashboard', () => ({
   getDashboardSummary: vi.fn(() => new Promise(() => {})),
   getDashboardMap: vi.fn(() => new Promise(() => {})),
+  getHubActivity: vi.fn(() => new Promise(() => {})),
 }));
 vi.mock('../src/api/auth', () => ({
   login: vi.fn(),
@@ -60,6 +61,18 @@ function renderAt(path, { signedIn = true, user = OPERATOR } = {}) {
 }
 
 describe('routes', () => {
+  it('offers a skip link as the first Tab stop that points at the main region', async () => {
+    renderAt('/shipments');
+    await screen.findByRole('link', { name: 'Shipments' });
+
+    await userEvent.tab();
+
+    const skip = screen.getByRole('link', { name: 'Skip to content' });
+    expect(skip).toHaveFocus();
+    expect(skip).toHaveAttribute('href', '#main');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+  });
+
   it('shows a 403 page, not the users page, when an operator opens /users', async () => {
     renderAt('/users');
 
@@ -93,7 +106,8 @@ describe('routes', () => {
 
     expect(await screen.findByRole('heading', { name: 'Network overview' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
-    expect(document.title).toBe('Dashboard · ShipTrack');
+    // The title is set in an effect that may run just after the heading appears (flaky when checked once).
+    await waitFor(() => expect(document.title).toBe('Dashboard · ShipTrack'));
   });
 
   it('shows the signed-in user as initials that open a menu with role and Sign out', async () => {

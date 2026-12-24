@@ -8,4 +8,8 @@ async function map(req, res) {
   res.json({ data: await service.getMapShipments() });
 }
 
-module.exports = { summary, map };
+async function hubActivity(req, res) {
+  res.json({ data: await service.getHubActivity() });
+}
+
+module.exports = { summary, map, hubActivity };

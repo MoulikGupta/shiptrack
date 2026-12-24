@@ -45,7 +45,7 @@ function escapeLike(text) {
 }
 
 // Builds "WHERE ..." plus its parameters. Count and page queries share it (ARCHITECTURE.md §5.5).
-function buildWhere({ q, status, from, to }, timeZone) {
+function buildWhere({ q, status, from, to, onlyIds }, timeZone) {
   const conditions = [];
   const params = [];
   const addParam = (value) => {
@@ -60,6 +60,10 @@ function buildWhere({ q, status, from, to }, timeZone) {
   }
   if (status) {
     conditions.push(`s.status = ${addParam(status)}`);
+  }
+  // A-16 "at risk only": the ids come from routePlan/atRisk.js (an empty list matches nothing).
+  if (onlyIds) {
+    conditions.push(`s.id = ANY(${addParam(onlyIds)}::int[])`);
   }
   // Dates are calendar days in APP_TIMEZONE, both ends inclusive (ARCHITECTURE.md §6.4).
   if (from || to) {

@@ -1165,7 +1165,23 @@
   font-size: var(--font-size-section-title);
 }
 
+/* "At risk" block under the delayed list in Needs attention (A-16). */
+.needs-attention__risk {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.panel__subtitle {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  font-size: var(--font-size-base);
+}
+
 /* "View all N" beside a panel title: quiet, like the mockup; underline on hover/focus. */
+.panel__subtitle a,
 .panel__header a {
   color: var(--color-muted);
   text-decoration: none;
@@ -1455,6 +1471,13 @@
   cursor: pointer;
 }
 
+/* At-risk pin (A-16): a red ring around the dot, so it does not depend on the status colour. */
+.india-map__risk-ring {
+  fill: none;
+  stroke: var(--color-danger);
+  stroke-width: 2;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .india-map__halo {
     animation: india-map-pulse 2s ease-in-out infinite;
@@ -1465,6 +1488,158 @@
   50% {
     opacity: 0.08;
   }
+}
+
+/* ---- Interactive dashboard map (E-02 extension): zoom, cards, motion, hub heat ---- */
+
+/* Lines keep their width on screen while zooming (dashboard only; the static maps are unchanged). */
+.india-map--interactive path {
+  vector-effect: non-scaling-stroke;
+}
+
+/* One tab stop for the whole map; arrow keys move between pins inside it. */
+.india-map-frame {
+  position: relative;
+  border-radius: var(--radius-card);
+}
+
+.india-map-frame:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.india-map--interactive {
+  cursor: grab;
+  touch-action: none; /* dragging pans the map instead of scrolling the page */
+}
+
+.india-map--interactive:active {
+  cursor: grabbing;
+}
+
+/* A new position after a live update glides there instead of jumping (off under reduced motion, base.css). */
+.india-map--interactive .india-map__pin,
+.india-map--interactive .india-map__hub,
+.india-map--interactive .india-map__hub-name {
+  transition: transform 0.8s ease-in-out;
+}
+
+.india-map__pin--selected .india-map__dot {
+  stroke: var(--color-text);
+  stroke-width: 2.5;
+}
+
+.india-map__hit {
+  fill: transparent;
+}
+
+/* Hub heat: a soft glow that grows with today's events at the hub. */
+.india-map__heat {
+  fill: var(--color-accent);
+  opacity: 0.22;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .india-map__heat {
+    animation: india-map-glow 3s ease-in-out infinite;
+  }
+}
+
+@keyframes india-map-glow {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/* The dot travelling from a pin towards its next hub. */
+.india-map__mover {
+  fill: var(--color-accent);
+  pointer-events: none;
+}
+
+.map-card__frame {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.map-card {
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 12px;
+  line-height: 1.35;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+}
+
+.map-card__heading {
+  margin: 0 0 2px;
+  font-weight: 600;
+}
+
+.map-card__line {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.india-map__zoom {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.india-map__zoom-button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.india-map__zoom-button:hover {
+  background: var(--color-hover);
+}
+
+/* Status chips above the dashboard map: show or hide pins by status. */
+.map-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.map-filters__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.map-filters__chip[aria-pressed='true'] {
+  border-color: currentcolor;
+  color: var(--color-text);
+}
+
+.map-filters__swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
 }
 
 /* Shipment Details tab: Edit button and history link on one line */
@@ -1719,7 +1894,8 @@
   margin: 0;
 }
 
-.route-progress__risk {
+.route-progress__risk,
+.risk-tag {
   display: inline-block;
   margin-left: 8px;
   padding: 1px 8px;

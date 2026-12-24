@@ -14,6 +14,7 @@ import AppRoutes from '../src/routes';
 vi.mock('../src/api/dashboard', () => ({
   getDashboardSummary: vi.fn(() => new Promise(() => {})),
   getDashboardMap: vi.fn(() => new Promise(() => {})),
+  getHubActivity: vi.fn(() => new Promise(() => {})),
 }));
 vi.mock('../src/api/auth', () => ({
   login: vi.fn(),

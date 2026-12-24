@@ -17,7 +17,7 @@ import StatusBadge from '../../components/StatusBadge';
 import NewShipmentModal from '../shipments/NewShipmentModal';
 import NetworkMapPanel from './NetworkMapPanel';
 import { STATUSES } from '../../utils/status';
-import { formatDateTime, formatNumber, formatRelativeTime } from '../../utils/format';
+import { formatDate, formatDateTime, formatNumber, formatRelativeTime } from '../../utils/format';
 
 // KPI overlay on the map (F-08): the four counts the mockup shows; each opens the filtered list.
 // Created and Out for delivery are in the "Shipments by status" chart below.
@@ -38,7 +38,32 @@ const todayLabel = () =>
     new Date(),
   );
 
-function NeedsAttention({ items, total }) {
+/**
+ * Shipments whose planned route predicts arrival after the ETA (A-16), under the delayed ones.
+ * Hidden when there are none, so the panel looks as before for shipments without plans.
+ */
+function AtRiskList({ atRisk }) {
+  if (atRisk.total === 0) return null;
+  return (
+    <div className="needs-attention__risk">
+      <h3 className="panel__subtitle">
+        At risk <Link to="/shipments?atRisk=true">View all {formatNumber(atRisk.total)}</Link>
+      </h3>
+      <ul className="panel-list">
+        {atRisk.items.map((item) => (
+          <li key={item.id}>
+            <Link to={`/shipments/${item.id}`}>{item.shipmentNo}</Link> {item.origin} to {item.destination}
+            <p className="panel-list__note panel-list__note--alert">
+              Predicted {formatDateTime(item.predictedArrival)}, ETA {formatDate(item.expectedDeliveryDate)}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function NeedsAttention({ items, total, atRisk }) {
   return (
     <Panel
       title="Needs attention"
@@ -56,6 +81,7 @@ function NeedsAttention({ items, total }) {
           ))}
         </ul>
       )}
+      <AtRiskList atRisk={atRisk} />
     </Panel>
   );
 }
@@ -142,12 +168,12 @@ export default function DashboardPage() {
   let charts = null;
   let sidePanels = null;
   if (summary) {
-    const { totals, deliveriesPerDay, needsAttention, recentActivity, hubLoad } = summary;
+    const { totals, deliveriesPerDay, needsAttention, atRisk, recentActivity, hubLoad } = summary;
     const statusCounts = Object.fromEntries(STATUSES.map((s) => [s.key, totals[toApiKey(s.key)]]));
     const hasDeliveries = deliveriesPerDay.some((day) => day.count > 0);
     sidePanels = (
       <div className="dashboard-side">
-        <NeedsAttention items={needsAttention} total={totals.delayed} />
+        <NeedsAttention items={needsAttention} total={totals.delayed} atRisk={atRisk} />
         <RecentActivity events={recentActivity} />
       </div>
     );

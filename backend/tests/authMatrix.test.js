@@ -30,6 +30,7 @@ const MATRIX = [
   ['GET', '/api/auth/me', ALL],
   ['GET', '/api/dashboard/summary', ALL],
   ['GET', '/api/dashboard/map', ALL],
+  ['GET', '/api/dashboard/hub-activity', ALL],
   ['GET', '/api/hubs', ALL],
   ['GET', '/api/shipments', ALL],
   ['GET', '/api/shipments/export.csv', ADMIN_ONLY],

@@ -88,7 +88,8 @@ async function hubLoad() {
 /** Shipments still on the move for the network map (E-02): up to 100, most recently updated first. */
 async function activeShipmentsForMap() {
   const { rows } = await query(
-    `SELECT id::int AS id, shipment_no AS "shipmentNo", origin, destination, status, current_location AS "currentLocation"
+    `SELECT id::int AS id, shipment_no AS "shipmentNo", origin, destination, status, current_location AS "currentLocation",
+            to_char(expected_delivery_date, 'YYYY-MM-DD') AS "expectedDeliveryDate"
        FROM shipments
       WHERE status <> $1
       ORDER BY updated_at DESC, id DESC
@@ -98,4 +99,40 @@ async function activeShipmentsForMap() {
   return rows;
 }
 
-module.exports = { countByStatus, deliveriesPerDay, delayedShipments, recentEvents, hubLoad, activeShipmentsForMap };
+/**
+ * Activity per hub for the map's hub "heat" (E-02 extension): events recorded at the hub today
+ * (a calendar day in APP_TIMEZONE: shipments arriving, leaving or delivered there) and shipments
+ * on the move that are at the hub now. Only hubs with some activity are returned.
+ */
+async function hubActivity(timeZone) {
+  const { rows } = await query(
+    `WITH today_events AS (
+       SELECT location AS hub, count(*)::int AS events
+         FROM shipment_events
+        WHERE event_time >= ((now() AT TIME ZONE $1)::date)::timestamp AT TIME ZONE $1
+        GROUP BY location
+     ), here_now AS (
+       SELECT current_location AS hub, count(*)::int AS shipments
+         FROM shipments
+        WHERE status <> $2
+        GROUP BY current_location
+     )
+     SELECT COALESCE(t.hub, h.hub) AS hub,
+            COALESCE(t.events, 0) AS "eventsToday",
+            COALESCE(h.shipments, 0) AS "shipmentsHere"
+       FROM today_events t FULL JOIN here_now h ON h.hub = t.hub
+      ORDER BY 2 DESC, 3 DESC, 1`,
+    [timeZone, STATUS.DELIVERED],
+  );
+  return rows;
+}
+
+module.exports = {
+  countByStatus,
+  deliveriesPerDay,
+  delayedShipments,
+  recentEvents,
+  hubLoad,
+  activeShipmentsForMap,
+  hubActivity,
+};

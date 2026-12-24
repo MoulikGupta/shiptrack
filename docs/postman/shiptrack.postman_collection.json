@@ -547,6 +547,41 @@
           }
         },
         {
+          "name": "Dashboard hub activity",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json().data;",
+                  "pm.test('one row per active hub with whole-number counts', () => {",
+                  "  rows.forEach((row) => {",
+                  "    pm.expect(row.hub).to.be.a('string');",
+                  "    pm.expect(Number.isInteger(row.eventsToday) && Number.isInteger(row.shipmentsHere)).to.eql(true);",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dashboard/hub-activity",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dashboard",
+                "hub-activity"
+              ]
+            }
+          }
+        },
+        {
           "name": "Insights (last 90 days)",
           "event": [
             {

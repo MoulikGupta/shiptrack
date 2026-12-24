@@ -92,6 +92,35 @@ describe('ShipmentsPage', () => {
     expect(screen.getByRole('button', { name: 'Delayed' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('tags at-risk rows next to their status (A-16)', async () => {
+    listShipments.mockImplementation(async () =>
+      listResponse([shipment({ atRisk: true }), shipment({ id: 2, shipmentNo: 'SHP-1002', atRisk: false })], 2),
+    );
+    renderAt('/shipments');
+
+    const riskyRow = (await screen.findByRole('link', { name: 'SHP-1001' })).closest('tr');
+    expect(within(riskyRow).getByText('At risk')).toBeInTheDocument();
+    const otherRow = screen.getByRole('link', { name: 'SHP-1002' }).closest('tr');
+    expect(within(otherRow).queryByText('At risk')).not.toBeInTheDocument();
+  });
+
+  it('the At risk quick filter writes atRisk=true to the URL and sends it to the API (A-16)', async () => {
+    renderAt('/shipments?status=delayed');
+    await screen.findByRole('link', { name: 'SHP-1001' });
+    expect(lastListCall()).not.toHaveProperty('atRisk');
+
+    await userEvent.click(screen.getByRole('button', { name: 'At risk' }));
+
+    expect(currentUrl()).toBe('/shipments?atRisk=true');
+    expect(lastListCall()).toMatchObject({ atRisk: 'true', status: '' });
+    expect(screen.getByRole('button', { name: 'At risk' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Delayed' })).toHaveAttribute('aria-pressed', 'false');
+
+    await userEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(currentUrl()).toBe('/shipments');
+    expect(lastListCall()).not.toHaveProperty('atRisk');
+  });
+
   it('ignores invalid URL values instead of failing', async () => {
     renderAt('/shipments?status=lost&page=-3&sortBy=password');
     await screen.findByRole('link', { name: 'SHP-1001' });

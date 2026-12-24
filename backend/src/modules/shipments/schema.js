@@ -32,6 +32,11 @@ const listShipments = {
       status: z.enum(STATUS_VALUES, { error: 'Unknown status' }).optional(),
       from: dateString('From date').optional(),
       to: dateString('To date').optional(),
+      // A-16: only shipments whose planned route predicts arrival after the ETA. "false" = no filter.
+      atRisk: z
+        .enum(['true', 'false'], { error: 'atRisk must be true or false' })
+        .transform((value) => value === 'true')
+        .optional(),
       page: z.coerce.number().int().min(1, { error: 'Page must be 1 or more' }).default(1),
       pageSize: z.coerce.number().int().min(1).max(100, { error: 'Page size must be between 1 and 100' }).default(20),
       sortBy: z.enum(SORT_FIELDS, { error: 'Unknown sort field' }).default('createdAt'),

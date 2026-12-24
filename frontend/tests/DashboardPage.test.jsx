@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import DashboardPage from '../src/features/dashboard/DashboardPage';
 import { ToastProvider } from '../src/toast/ToastContext';
-import { getDashboardMap, getDashboardSummary } from '../src/api/dashboard';
+import { getDashboardMap, getDashboardSummary, getHubActivity } from '../src/api/dashboard';
 import { ApiError } from '../src/api/client';
 
 const session = vi.hoisted(() => ({ user: { id: 3, name: 'Vik', role: 'viewer' } }));
@@ -18,7 +18,11 @@ const HUBS = [
 vi.mock('../src/hubs/HubsContext', () => ({
   useHubs: () => ({ hubs: HUBS, loading: false, error: null, reload: vi.fn() }),
 }));
-vi.mock('../src/api/dashboard', () => ({ getDashboardSummary: vi.fn(), getDashboardMap: vi.fn() }));
+vi.mock('../src/api/dashboard', () => ({
+  getDashboardSummary: vi.fn(),
+  getDashboardMap: vi.fn(),
+  getHubActivity: vi.fn(),
+}));
 
 const days = (counts) =>
   counts.map((count, index) => ({ date: `2026-12-${String(4 + index).padStart(2, '0')}`, count }));
@@ -27,6 +31,7 @@ const SUMMARY = {
   totals: { total: 1284, created: 41, inTransit: 312, outForDelivery: 37, delivered: 871, delayed: 23 },
   deliveriesPerDay: days([3, 0, 5, 8, 2, 0, 1, 4, 6, 7, 9, 2, 3, 12]),
   needsAttention: [{ id: 6, shipmentNo: 'SHP-1006', origin: 'Delhi', destination: 'Kolkata', remarks: 'Road closed' }],
+  atRisk: { total: 0, items: [] },
   recentActivity: [
     {
       eventId: 90,
@@ -52,6 +57,7 @@ const MAP = [
     destination: 'Kolkata',
     status: 'delayed',
     currentLocation: 'Jaipur',
+    expectedDeliveryDate: '2026-12-20',
   },
   {
     id: 7,
@@ -60,8 +66,12 @@ const MAP = [
     destination: 'Delhi',
     status: 'in_transit',
     currentLocation: 'Mumbai',
+    expectedDeliveryDate: null,
   },
 ];
+
+const pin = (container, id) => container.querySelector(`[data-pin-id="${id}"]`);
+const card = (container) => container.querySelector('.map-card');
 
 function LocationProbe() {
   return <p data-testid="location">{useLocation().pathname}</p>;
@@ -84,6 +94,7 @@ beforeEach(() => {
   session.user = { id: 3, name: 'Vik', role: 'viewer' };
   vi.mocked(getDashboardSummary).mockReset().mockResolvedValue({ data: SUMMARY });
   vi.mocked(getDashboardMap).mockReset().mockResolvedValue({ data: MAP });
+  vi.mocked(getHubActivity).mockReset().mockResolvedValue({ data: [] });
 });
 
 describe('Live network map', () => {
@@ -95,7 +106,158 @@ describe('Live network map', () => {
     // origin -> now (solid) and now -> destination (dashed), for each shipment
     expect(container.querySelectorAll('.india-map__route--done')).toHaveLength(1); // SHP-1007 is still at its origin
     expect(container.querySelectorAll('.india-map__route')).toHaveLength(3);
-    expect(screen.getByText('SHP-1006, Delhi to Kolkata, Delayed', { selector: 'title' })).toBeInTheDocument();
+    // Hovering a pin shows its card: number, route, status and where it is, ETA.
+    await userEvent.hover(pin(container, 6));
+    expect(card(container)).toHaveTextContent('SHP-1006');
+    expect(card(container)).toHaveTextContent('Delhi to Kolkata');
+    expect(card(container)).toHaveTextContent(/Delayed at Jaipur · ETA 20 Dec/);
+    await userEvent.unhover(pin(container, 6));
+    expect(card(container)).toBeNull();
+  });
+
+  it('rings at-risk pins in red and says so in the pin title and the note (A-16)', async () => {
+    vi.mocked(getDashboardMap).mockResolvedValue({
+      data: [
+        { ...MAP[0], atRisk: true },
+        { ...MAP[1], atRisk: false },
+      ],
+    });
+    const { container } = renderDashboard();
+    await screen.findByRole('img', { name: /Map of India/ });
+
+    expect(container.querySelectorAll('.india-map__risk-ring')).toHaveLength(1);
+    await userEvent.hover(pin(container, 6));
+    expect(card(container)).toHaveTextContent('At risk: predicted after the ETA');
+    expect(screen.getByText(/1 at risk \(red ring\)\./)).toBeInTheDocument();
+  });
+
+  it('is one tab stop: arrow keys select pins west to east, the card and live region describe it, Enter opens it', async () => {
+    const { container } = renderDashboard();
+    await screen.findByRole('img', { name: /Map of India/ });
+    const map = screen.getByRole('group', { name: 'Network map' });
+
+    map.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    // Mumbai (SHP-1007) is west of Jaipur (SHP-1006).
+    expect(pin(container, 7)).toHaveClass('india-map__pin--selected');
+    expect(card(container)).toHaveTextContent('SHP-1007');
+    expect(screen.getByText(/^SHP-1007, Mumbai to Delhi, In transit at Mumbai · No ETA$/)).toBeInTheDocument();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(pin(container, 6)).toHaveClass('india-map__pin--selected');
+    await userEvent.keyboard('{ArrowRight}'); // wraps round
+    expect(pin(container, 7)).toHaveClass('india-map__pin--selected');
+
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByTestId('location')).toHaveTextContent('/shipments/7');
+  });
+
+  it('zooms in and out with the buttons and the keyboard, never past the whole map', async () => {
+    const { container } = renderDashboard();
+    await screen.findByRole('img', { name: /Map of India/ });
+    const viewBox = () => container.querySelector('svg.india-map').getAttribute('viewBox');
+
+    expect(viewBox()).toBe('0 0 460 505');
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(viewBox()).toBe('0 0 460 505');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    const [, , width] = viewBox().split(' ').map(Number);
+    expect(width).toBeCloseTo(460 / 1.5);
+
+    screen.getByRole('group', { name: 'Network map' }).focus();
+    await userEvent.keyboard('0');
+    expect(viewBox()).toBe('0 0 460 505');
+    await userEvent.keyboard('+');
+    expect(viewBox()).not.toBe('0 0 460 505');
+    await userEvent.click(screen.getByRole('button', { name: 'Show the whole map' }));
+    expect(viewBox()).toBe('0 0 460 505');
+  });
+
+  it('status chips hide and show pins, and the note says how many are shown', async () => {
+    const { container } = renderDashboard();
+    await screen.findByRole('img', { name: /Map of India/ });
+    const delayedChip = screen.getByRole('button', { name: 'Delayed 1' });
+    expect(delayedChip).toHaveAttribute('aria-pressed', 'true');
+
+    await userEvent.click(delayedChip);
+
+    expect(delayedChip).toHaveAttribute('aria-pressed', 'false');
+    expect(pin(container, 6)).toBeNull();
+    expect(pin(container, 7)).not.toBeNull();
+    expect(screen.getByText(/2 most recently updated shipments on the move \(1 shown\)/)).toBeInTheDocument();
+
+    await userEvent.click(delayedChip);
+    expect(pin(container, 6)).not.toBeNull();
+  });
+
+  it('draws hub heat that grows with events today, with a card per hub', async () => {
+    vi.mocked(getHubActivity).mockResolvedValue({
+      data: [
+        { hub: 'Mumbai', eventsToday: 4, shipmentsHere: 1 },
+        { hub: 'Jaipur', eventsToday: 1, shipmentsHere: 1 },
+        { hub: 'Atlantis', eventsToday: 9, shipmentsHere: 0 }, // not a known hub: ignored
+      ],
+    });
+    const { container } = renderDashboard();
+    await screen.findByRole('img', { name: /Map of India/ });
+    await vi.waitFor(() => expect(container.querySelectorAll('.india-map__heat')).toHaveLength(2));
+
+    const radius = (hub) => Number(container.querySelector(`[data-hub="${hub}"] .india-map__heat`).getAttribute('r'));
+    expect(radius('Mumbai')).toBeGreaterThan(radius('Jaipur'));
+
+    await userEvent.hover(container.querySelector('[data-hub="Mumbai"]'));
+    expect(card(container)).toHaveTextContent('Mumbai');
+    expect(card(container)).toHaveTextContent('1 shipment here now');
+    expect(card(container)).toHaveTextContent('4 events today');
+  });
+
+  it('still shows the map when hub activity cannot be loaded', async () => {
+    vi.mocked(getHubActivity).mockRejectedValue(new Error('boom'));
+    const { container } = renderDashboard();
+
+    expect(await screen.findByRole('img', { name: /Map of India/ })).toBeInTheDocument();
+    expect(container.querySelectorAll('.india-map__pin')).toHaveLength(2);
+    expect(container.querySelector('.india-map__heat')).toBeNull();
+  });
+
+  it('moves a dot towards the next hub for shipments on their way, not for delayed ones', async () => {
+    const { container } = renderDashboard();
+    await screen.findByRole('img', { name: /Map of India/ });
+
+    // SHP-1007 is in transit at Mumbai, heading to Delhi; SHP-1006 is delayed.
+    expect(container.querySelectorAll('.india-map__mover')).toHaveLength(1);
+    expect(container.querySelector('.india-map__mover animateMotion')).toHaveAttribute('repeatCount', 'indefinite');
+  });
+
+  it('does not move dots when the user prefers reduced motion', async () => {
+    const matchMedia = vi.fn((query) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal('matchMedia', matchMedia);
+    try {
+      const { container } = renderDashboard();
+      await screen.findByRole('img', { name: /Map of India/ });
+
+      expect(container.querySelector('.india-map__mover')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('fans out pins at the same hub so each one can be pointed at', async () => {
+    vi.mocked(getDashboardMap).mockResolvedValue({
+      data: [MAP[1], { ...MAP[1], id: 8, shipmentNo: 'SHP-1008' }, { ...MAP[1], id: 9, shipmentNo: 'SHP-1009' }],
+    });
+    const { container } = renderDashboard();
+    await screen.findByRole('img', { name: /Map of India/ });
+
+    const transforms = [7, 8, 9].map((id) => pin(container, id).style.transform);
+    expect(new Set(transforms).size).toBe(3);
+
+    await userEvent.hover(pin(container, 9));
+    expect(card(container)).toHaveTextContent('SHP-1009');
   });
 
   it('opens the shipment when its pin is clicked', async () => {
@@ -131,6 +293,34 @@ describe('Live network map', () => {
 });
 
 describe('DashboardPage', () => {
+  it('lists at-risk shipments under Needs attention with predicted time, ETA and a link to the filtered list (A-16)', async () => {
+    const item = {
+      id: 8,
+      shipmentNo: 'SHP-1008',
+      origin: 'Pune',
+      destination: 'Delhi',
+      expectedDeliveryDate: '2026-12-20',
+      predictedArrival: '2026-12-22T06:30:00.000Z',
+      lateMinutes: 3000,
+    };
+    vi.mocked(getDashboardSummary).mockResolvedValue({ data: { ...SUMMARY, atRisk: { total: 7, items: [item] } } });
+    renderDashboard();
+
+    expect(await screen.findByRole('heading', { name: /At risk/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View all 7' })).toHaveAttribute('href', '/shipments?atRisk=true');
+    expect(screen.getByRole('link', { name: 'SHP-1008' })).toHaveAttribute('href', '/shipments/8');
+    expect(screen.getByText(/^Predicted .*, ETA 20 Dec 2026$/)).toBeInTheDocument();
+    // The delayed list and its own "View all" are unchanged.
+    expect(screen.getByRole('link', { name: 'View all 23' })).toHaveAttribute('href', '/shipments?status=delayed');
+  });
+
+  it('shows no At risk section when nothing is at risk', async () => {
+    renderDashboard();
+    await screen.findByText('Road closed');
+
+    expect(screen.queryByRole('heading', { name: /At risk/ })).not.toBeInTheDocument();
+  });
+
   it('shows the total and one count per status with thousands separators, each linking to the filtered list', async () => {
     renderDashboard();
 

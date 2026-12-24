@@ -16,14 +16,22 @@ const { canTransition } = require('./transitions');
 const routeRepository = require('../routePlan/repository');
 const { describeRoute } = require('../routePlan/progress');
 const { auditView } = require('../routePlan/auditView');
+const { findAtRiskIds } = require('../routePlan/atRisk');
 
 // An event time may be a little ahead of the server clock (clock drift), but not more (F-07 §4).
 const MAX_FUTURE_MS = 5 * 60 * 1000;
 
+/** With ?atRisk=true the list (and export) is limited to the at-risk ids (A-16). */
+function withAtRiskFilter(filters, atRiskIds) {
+  return filters.atRisk ? { ...filters, onlyIds: [...atRiskIds] } : filters;
+}
+
+/** One page of shipments; each row says whether it is at risk (A-16), for the list badge. */
 async function listShipments(filters) {
-  const { rows, total } = await repository.listShipments(filters, config.appTimezone);
+  const atRiskIds = await findAtRiskIds();
+  const { rows, total } = await repository.listShipments(withAtRiskFilter(filters, atRiskIds), config.appTimezone);
   return {
-    shipments: rows,
+    shipments: rows.map((row) => ({ ...row, atRisk: atRiskIds.has(row.id) })),
     meta: {
       page: filters.page,
       pageSize: filters.pageSize,
@@ -53,10 +61,11 @@ const EXPORT_HEADER = [
  * @param {(text: string) => Promise<void>} write sends a piece of the file; waits if the client is slow
  */
 async function exportShipmentsCsv(filters, write) {
+  const exportFilters = filters.atRisk ? withAtRiskFilter(filters, await findAtRiskIds()) : filters;
   await write(toCsvRow(EXPORT_HEADER));
   await withTransaction(async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-    await repository.forEachShipmentForExport(client, filters, config.appTimezone, async (rows) => {
+    await repository.forEachShipmentForExport(client, exportFilters, config.appTimezone, async (rows) => {
       // created_at comes back as a Date; ISO 8601 in UTC is unambiguous in any spreadsheet.
       const lines = rows.map((row) =>
         toCsvRow(EXPORT_HEADER.map((column) => row[column]).with(-1, row.created_at.toISOString())),

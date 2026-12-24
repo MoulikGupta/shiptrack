@@ -6,6 +6,8 @@ const { pool, query, closePool } = require('../src/db/pool');
 const { seedHubs } = require('../seeds/hubs');
 const { insertShipmentWithEvents } = require('../seeds/shipmentHistory');
 const { createTestUser, deleteTestUsers } = require('./helpers/auth');
+const config = require('../src/config/env');
+const { toDateString } = require('../src/utils/dates');
 
 const app = createApp();
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -140,7 +142,33 @@ describe('GET /api/dashboard/summary', () => {
       destination: 'Mumbai',
       status: 'delayed',
       currentLocation: 'Jaipur',
+      expectedDeliveryDate: null, // for the map's hover card
+      atRisk: false, // no planned route (A-16)
     });
+  });
+
+  it('gives hub activity: events recorded today and shipments on the move there now', async () => {
+    const res = await request(app).get('/api/dashboard/hub-activity').set('Authorization', viewer.authHeader);
+
+    expect(res.status).toBe(200);
+    // Only the Delhi "created" event (2.4 h ago) can fall on today; near midnight it is yesterday's.
+    const today = toDateString(new Date(), config.appTimezone);
+    const delhiEventIsToday = toDateString(new Date(Date.now() - 0.1 * DAY_MS), config.appTimezone) === today;
+    expect(res.body.data).toEqual(
+      expect.arrayContaining([
+        { hub: 'Jaipur', eventsToday: 0, shipmentsHere: 2 },
+        { hub: 'Delhi', eventsToday: delhiEventIsToday ? 1 : 0, shipmentsHere: 1 },
+      ]),
+    );
+    // Mumbai only has old deliveries: nothing today and nothing on the move there, so it is left out.
+    expect(res.body.data.map((row) => row.hub)).not.toContain('Mumbai');
+    expect(res.body.data).toHaveLength(2);
+  });
+
+  it('hub activity needs a token (401)', async () => {
+    const res = await request(app).get('/api/dashboard/hub-activity');
+
+    expect(res.status).toBe(401);
   });
 
   it('needs a token (401)', async () => {

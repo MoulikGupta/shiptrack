@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import ShipmentsPage from '../src/features/shipments/ShipmentsPage';
@@ -91,7 +91,9 @@ describe('Shipment detail panel', () => {
 
     const heading = await screen.findByRole('heading', { name: 'SHP-1001' });
     expect(getShipment).toHaveBeenCalledWith('1');
-    expect(heading).toHaveFocus();
+    // Focus moves in an effect that React may run just after the heading appears, so wait for it
+    // (checking once made this test fail now and then under load).
+    await waitFor(() => expect(heading).toHaveFocus());
     expect(within(panel()).getByText('Bengaluru to Jaipur for Rajesh Textiles, 420 kg')).toBeInTheDocument();
 
     const entries = within(screen.getByRole('list', { name: 'Tracking history' })).getAllByRole('listitem');

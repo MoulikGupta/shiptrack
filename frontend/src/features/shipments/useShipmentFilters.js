@@ -5,7 +5,15 @@ import { DATE_RANGES } from '../../utils/dateRange';
 
 export const PAGE_SIZE = 20;
 const SORT_KEYS = ['shipmentNo', 'origin', 'consignee', 'weightKg', 'status', 'expectedDeliveryDate', 'createdAt'];
-const DEFAULTS = Object.freeze({ q: '', status: '', range: '', page: 1, sortBy: 'createdAt', sortDir: 'desc' });
+const DEFAULTS = Object.freeze({
+  q: '',
+  status: '',
+  range: '',
+  atRisk: false,
+  page: 1,
+  sortBy: 'createdAt',
+  sortDir: 'desc',
+});
 
 // Ignore anything in the URL that is not a known value, so a hand-edited link never breaks the page.
 function readFilters(params) {
@@ -17,6 +25,7 @@ function readFilters(params) {
     q: (params.get('q') ?? '').slice(0, 100),
     status: STATUSES.some((s) => s.key === status) ? status : DEFAULTS.status,
     range: DATE_RANGES.some((r) => r.key === range) ? range : DEFAULTS.range,
+    atRisk: params.get('atRisk') === 'true', // A-16: planned route predicts arrival after the ETA
     page: page >= 1 ? page : DEFAULTS.page,
     sortBy: SORT_KEYS.includes(sortBy) ? sortBy : DEFAULTS.sortBy,
     sortDir: params.get('sortDir') === 'asc' ? 'asc' : DEFAULTS.sortDir,
@@ -51,8 +60,11 @@ export function useShipmentFilters() {
     [setParams],
   );
 
-  const clearFilters = useCallback(() => updateFilters({ q: '', status: '', range: '' }), [updateFilters]);
-  const hasFilters = Boolean(filters.q || filters.status || filters.range);
+  const clearFilters = useCallback(
+    () => updateFilters({ q: '', status: '', range: '', atRisk: false }),
+    [updateFilters],
+  );
+  const hasFilters = Boolean(filters.q || filters.status || filters.range || filters.atRisk);
 
   return { filters, updateFilters, clearFilters, hasFilters };
 }

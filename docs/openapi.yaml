@@ -260,6 +260,12 @@ paths:
           in: query
           description: Last creation day to include (APP_TIMEZONE), inclusive.
           schema: { type: string, format: date }
+        - name: atRisk
+          in: query
+          description: |
+            A-16. `true` = only open shipments whose planned route predicts arrival after their ETA
+            (the same rule as `route.atRisk` in the detail). `false` or absent = no filter.
+          schema: { type: string, enum: ['true', 'false'] }
         - name: page
           in: query
           schema: { type: integer, minimum: 1, default: 1 }
@@ -289,7 +295,13 @@ paths:
                 properties:
                   data:
                     type: array
-                    items: { $ref: '#/components/schemas/Shipment' }
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/Shipment' }
+                        - type: object
+                          required: [atRisk]
+                          properties:
+                            atRisk: { type: boolean, description: 'A-16: planned route predicts arrival after the ETA' }
                   meta: { $ref: '#/components/schemas/PageMeta' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -422,6 +434,7 @@ paths:
         - { name: status, in: query, schema: { $ref: '#/components/schemas/ShipmentStatus' } }
         - { name: from, in: query, schema: { type: string, format: date } }
         - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: atRisk, in: query, schema: { type: string, enum: ['true', 'false'] }, description: 'A-16, as in the list' }
         - name: sortBy
           in: query
           schema:
@@ -869,7 +882,7 @@ paths:
                     maxItems: 100
                     items:
                       type: object
-                      required: [id, shipmentNo, origin, destination, status, currentLocation]
+                      required: [id, shipmentNo, origin, destination, status, currentLocation, expectedDeliveryDate, atRisk]
                       properties:
                         id: { type: integer }
                         shipmentNo: { type: string }
@@ -877,6 +890,36 @@ paths:
                         destination: { type: string }
                         status: { $ref: '#/components/schemas/ShipmentStatus' }
                         currentLocation: { type: string }
+                        expectedDeliveryDate: { type: [string, 'null'], format: date, description: For the hover card }
+                        atRisk: { type: boolean, description: 'A-16: planned route predicts arrival after the ETA' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /dashboard/hub-activity:
+    get:
+      tags: [dashboard]
+      operationId: getHubActivity
+      summary: Activity per hub, for the map's hub heat
+      description: |
+        All roles. For each hub with any activity: events recorded there today (a calendar day in
+        APP_TIMEZONE) and shipments on the move whose current location is the hub. Busiest first.
+      responses:
+        '200':
+          description: Hubs with activity
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [hub, eventsToday, shipmentsHere]
+                      properties:
+                        hub: { type: string }
+                        eventsToday: { type: integer, minimum: 0 }
+                        shipmentsHere: { type: integer, minimum: 0 }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '500': { $ref: '#/components/responses/InternalError' }
 
@@ -1697,7 +1740,7 @@ components:
 
     DashboardSummary:
       type: object
-      required: [totals, deliveriesPerDay, needsAttention, recentActivity, hubLoad]
+      required: [totals, deliveriesPerDay, needsAttention, atRisk, recentActivity, hubLoad]
       properties:
         totals:
           type: object
@@ -1730,6 +1773,28 @@ components:
               origin: { type: string }
               destination: { type: string }
               remarks: { type: [string, 'null'] }
+        atRisk:
+          type: object
+          description: |
+            A-16. Open shipments whose planned route predicts arrival after their ETA: how many, and the
+            5 running latest (largest lateMinutes first). Kept apart from needsAttention (delayed only).
+          required: [total, items]
+          properties:
+            total: { type: integer }
+            items:
+              type: array
+              maxItems: 5
+              items:
+                type: object
+                required: [id, shipmentNo, origin, destination, expectedDeliveryDate, predictedArrival, lateMinutes]
+                properties:
+                  id: { type: integer }
+                  shipmentNo: { type: string }
+                  origin: { type: string }
+                  destination: { type: string }
+                  expectedDeliveryDate: { type: string, format: date }
+                  predictedArrival: { type: string, format: date-time }
+                  lateMinutes: { type: integer }
         recentActivity:
           type: array
           description: The latest 10 events across all shipments.

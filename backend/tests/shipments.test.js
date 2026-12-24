@@ -89,6 +89,7 @@ describe('GET /api/shipments', () => {
 
     expect(Object.keys(shipment).sort()).toEqual(
       [
+        'atRisk', // A-16 list badge
         'consignee',
         'createdAt',
         'createdBy',
