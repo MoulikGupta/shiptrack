@@ -47,7 +47,8 @@ const DEAD = {
   createdAt: '2026-12-20T04:40:00.000Z',
 };
 const QUEUED = { ...DEAD, id: 42, status: 'pending', attempts: 1, lastError: null, lastStatusCode: null };
-const SECRET = 'whsec_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ';
+// Built at run time so secret scanners do not mistake this fake value for a real signing secret.
+const SECRET = `whsec_${'x'.repeat(43)}`;
 
 const renderPage = () =>
   render(

@@ -5,6 +5,7 @@ Types: `feat`, `fix`, `docs`, `chore`, `test`, `decision`, `spec` (requirement c
 
 ## Unreleased
 
+- 2026-12-24 — [fix] Webhooks page test builds its fake signing secret at run time; the literal looked like a Stripe webhook secret and triggered a GitHub secret-scanning alert (no real secret was ever committed).
 - 2026-12-21 — [feat] Outbound webhooks (A-14): migration 016; admins add https endpoints on the new "Webhooks" page (signing secret shown once), choose events, turn them off, see deliveries and redeliver failed ones; every shipment change is queued in a transactional outbox and sent by a worker with an HMAC-SHA256 signature, retries with back-off (8 attempts) and SSRF protection (public addresses only, no redirects, 5 s timeout).
 - 2026-12-21 — [fix] Activity log named API-key entries as users (A-15); now "Carrier (API key 3)", and webhook entries "Webhook 2 (url)".
 - 2026-12-21 — [deviation] A-14 keeps one outbox row per event *and endpoint* (not one per event), so each endpoint retries and fails on its own; webhook events are the A-10 live events and carry the same small payload (ids, number, status), not the whole shipment.
