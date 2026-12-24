@@ -10,10 +10,10 @@ const HUBS = Object.freeze([
   { name: 'Delhi', lat: 28.61, lng: 77.21 },
   { name: 'Chennai', lat: 13.08, lng: 80.27 },
   { name: 'Vijayawada', lat: 16.51, lng: 80.65 },
-  { name: 'Bhubaneswar', lat: 20.30, lng: 85.82 },
+  { name: 'Bhubaneswar', lat: 20.3, lng: 85.82 },
   { name: 'Kolkata', lat: 22.57, lng: 88.36 },
   { name: 'Pune', lat: 18.52, lng: 73.86 },
-  { name: 'Nashik', lat: 20.00, lng: 73.79 },
+  { name: 'Nashik', lat: 20.0, lng: 73.79 },
   { name: 'Surat', lat: 21.17, lng: 72.83 },
   { name: 'Ahmedabad', lat: 23.02, lng: 72.57 },
   { name: 'Agra', lat: 27.18, lng: 78.01 },
@@ -24,8 +24,8 @@ const HUBS = Object.freeze([
   { name: 'Udaipur', lat: 24.59, lng: 73.71 },
   { name: 'Siliguri', lat: 26.72, lng: 88.43 },
   { name: 'Guwahati', lat: 26.14, lng: 91.74 },
-  { name: 'Mandya', lat: 12.52, lng: 76.90 },
-  { name: 'Mysuru', lat: 12.30, lng: 76.64 },
+  { name: 'Mandya', lat: 12.52, lng: 76.9 },
+  { name: 'Mysuru', lat: 12.3, lng: 76.64 },
 ]);
 
 module.exports = { HUBS };

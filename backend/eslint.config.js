@@ -2,12 +2,25 @@ const js = require('@eslint/js');
 
 // Node.js and Jest globals listed explicitly to avoid an extra dependency.
 const nodeGlobals = {
-  require: 'readonly', module: 'writable', process: 'readonly', __dirname: 'readonly',
-  console: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', Buffer: 'readonly',
+  require: 'readonly',
+  module: 'writable',
+  process: 'readonly',
+  __dirname: 'readonly',
+  console: 'readonly',
+  setTimeout: 'readonly',
+  clearTimeout: 'readonly',
+  Buffer: 'readonly',
 };
 const jestGlobals = {
-  describe: 'readonly', it: 'readonly', test: 'readonly', expect: 'readonly',
-  beforeAll: 'readonly', afterAll: 'readonly', beforeEach: 'readonly', afterEach: 'readonly', jest: 'readonly',
+  describe: 'readonly',
+  it: 'readonly',
+  test: 'readonly',
+  expect: 'readonly',
+  beforeAll: 'readonly',
+  afterAll: 'readonly',
+  beforeEach: 'readonly',
+  afterEach: 'readonly',
+  jest: 'readonly',
 };
 
 module.exports = [

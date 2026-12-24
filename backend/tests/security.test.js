@@ -1,7 +1,7 @@
 // Security hardening (IMPLEMENTATION.md E-08, §10): login rate limit, helmet headers, body limit.
 const request = require('supertest');
 const createApp = require('../src/app');
-const { closePool } = require('../src/db/pool');
+const { query, closePool } = require('../src/db/pool');
 const { createTestUser, deleteTestUsers, TEST_PASSWORD } = require('./helpers/auth');
 const { LOGIN_MAX_ATTEMPTS } = require('../src/middleware/rateLimit');
 
@@ -17,6 +17,10 @@ afterAll(async () => {
 });
 
 const login = (app, body) => request(app).post('/api/auth/login').send(body);
+// The account lockout (A-11, tested in sessions.test.js) would stop these tests at 5 failures;
+// clearing it keeps this file about the per-email rate limit only.
+const clearLockout = (user) =>
+  query('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [user.id]);
 
 describe('login rate limit', () => {
   it(`blocks the ${LOGIN_MAX_ATTEMPTS + 1}th attempt for one email with 429, even with the right password`, async () => {
@@ -24,12 +28,16 @@ describe('login rate limit', () => {
     for (let i = 0; i < LOGIN_MAX_ATTEMPTS; i += 1) {
       const res = await login(app, { email: operator.user.email, password: 'wrong-password-1' });
       expect(res.status).toBe(401);
+      await clearLockout(operator.user);
     }
 
     const blocked = await login(app, { email: operator.user.email, password: TEST_PASSWORD });
 
     expect(blocked.status).toBe(429);
-    expect(blocked.body.error).toMatchObject({ code: 'RATE_LIMITED', message: 'Too many sign-in attempts. Try again in 15 minutes.' });
+    expect(blocked.body.error).toMatchObject({
+      code: 'RATE_LIMITED',
+      message: 'Too many sign-in attempts. Try again in 15 minutes.',
+    });
     expect(blocked.body.error.requestId).toEqual(expect.any(String));
     expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
   });

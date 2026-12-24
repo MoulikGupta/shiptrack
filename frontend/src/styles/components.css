@@ -225,6 +225,24 @@
   width: 100%;
 }
 
+.user-menu__link {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--color-text);
+}
+
+/* Change password page (A-11) */
+.account__form {
+  display: grid;
+  gap: 4px;
+  max-width: 420px;
+}
+
+.account__form .button {
+  justify-self: start;
+  margin-top: 8px;
+}
+
 /* Shown for a moment while a stored session is checked on page load */
 .auth-checking {
   padding: 40px;
@@ -430,7 +448,8 @@
 }
 
 .filter-bar input,
-.filter-bar select {
+.filter-bar select,
+.page__actions select {
   min-height: 36px;
   padding: 7px 10px;
   border: 1px solid var(--color-border);
@@ -654,6 +673,48 @@
 
 .detail__row dd {
   margin: 0;
+}
+
+/* Documents tab (E-04) */
+.doc-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+
+.doc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.doc-list__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.doc-list__text {
+  display: grid;
+  min-width: 0; /* lets a long file name shrink and truncate */
+  flex: 1;
+}
+
+.doc-list__name {
+  font-weight: 600;
+}
+
+.doc-list__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.doc-dialog__name {
+  overflow-wrap: anywhere;
 }
 
 /* Timeline (mockup .tl): status-coloured dot on a vertical line, newest first */
@@ -1404,4 +1465,409 @@
   50% {
     opacity: 0.08;
   }
+}
+
+/* Shipment Details tab: Edit button and history link on one line */
+.detail__actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+/* Activity log (A-02) */
+.activity-body {
+  padding: 4px 14px 10px;
+}
+
+.activity-filters__entity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.activity-list__item {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.activity-list__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.activity-list__action {
+  font-weight: 600;
+}
+
+.activity-list__time {
+  margin-left: auto;
+}
+
+.activity-list__details {
+  padding: 0 0 12px 18px;
+}
+
+.activity-list__meta {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.change-table {
+  border-collapse: collapse;
+}
+
+.change-table th,
+.change-table td {
+  padding: 4px 14px 4px 0;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.change-table thead th {
+  color: var(--color-muted);
+  font-weight: 600;
+}
+
+/* Changed rows are bold; screen readers also hear "(changed)", so colour is never the only cue. */
+.change-table__row--changed th,
+.change-table__row--changed td {
+  font-weight: 600;
+}
+
+/* Public tracking page /t/:code (A-05): standalone, no top bar */
+.tracking {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 16px 40px;
+}
+
+.tracking__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.tracking__brand-name {
+  font-weight: 700;
+}
+
+.tracking__card {
+  padding: 20px 22px;
+}
+
+.tracking__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.tracking__number {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.tracking__section {
+  margin: 20px 0 10px;
+  font-size: var(--font-size-section-title);
+}
+
+.tracking__note {
+  margin-top: 12px;
+  text-align: center;
+}
+
+/* CSV import (A-06) */
+.import__steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 24px;
+  margin-bottom: 16px;
+}
+
+.import__step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.import__step-title {
+  margin: 0;
+  font-size: var(--font-size-section-title);
+}
+
+.import__done,
+.import__check {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.import__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.import-preview {
+  width: 100%;
+}
+
+.import-preview__filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.import-preview__table {
+  max-height: 480px;
+  overflow: auto;
+}
+
+.import-preview__row--error {
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+}
+
+.import-preview__cell--error {
+  outline: 2px solid var(--color-danger);
+  outline-offset: -2px;
+}
+
+.import-preview__problems {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--color-danger);
+}
+
+/* Insights (A-09) */
+.insights__big {
+  margin: 4px 0 8px;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.insights__note {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+/* Proof of delivery (A-12) */
+.doc-list__tag {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.doc-upload__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tracking__pod {
+  margin: 4px 0 12px;
+  font-weight: 600;
+}
+
+/* Planned route (A-16): segmented bar like the mockup's .sg, one segment per planned stop */
+.route-progress {
+  margin: 0 0 14px;
+}
+
+.route-progress__bar {
+  display: grid;
+  grid-template-columns: repeat(var(--stop-count), 1fr);
+  gap: 4px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.route-progress__stop {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-border);
+}
+
+.route-progress__stop--done {
+  background: var(--color-accent);
+}
+
+.route-progress__text {
+  margin: 0;
+}
+
+.route-progress__risk {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--color-danger);
+  border-radius: 999px;
+  color: var(--color-danger);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.route-stops {
+  width: 100%;
+  margin: 14px 0 4px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.route-stops__caption {
+  margin-bottom: 6px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.route-stops th,
+.route-stops td {
+  padding: 6px 8px 6px 0;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+}
+
+.route-stops thead th {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.route-stops tbody th {
+  font-weight: 500;
+}
+
+.route-form__intro {
+  margin: 4px 0 12px;
+}
+
+.route-form__stops {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.route-form__stop {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
+  align-items: start;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.route-form__fixed-label {
+  display: block;
+  font-weight: 500;
+}
+
+.route-form__fixed {
+  margin: 8px 0 0;
+}
+
+.route-form__remove {
+  margin-top: 22px;
+}
+
+.route-form__clear {
+  margin-right: auto;
+  color: var(--color-danger);
+}
+
+@media (max-width: 600px) {
+  .route-form__stop {
+    grid-template-columns: 1fr;
+  }
+
+  .route-form__remove {
+    margin-top: 0;
+  }
+}
+
+/* API keys (A-15) */
+.api-key__scopes {
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.api-key__scopes legend {
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+
+.api-key__scope {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 6px 0;
+}
+
+.api-key__scope-hint {
+  display: block;
+  font-size: 13px;
+}
+
+.api-key__label {
+  display: block;
+  margin: 12px 0 4px;
+  font-weight: 500;
+}
+
+.api-key__value {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+}
+
+/* Webhooks (A-14) */
+.webhooks__url {
+  word-break: break-all;
+}
+
+.webhooks__failed {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.webhooks__deliveries {
+  margin-top: var(--space-gap);
+}
+
+.webhooks__deliveries-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.delivery-status--delivered {
+  color: var(--status-delivered);
+}
+
+.delivery-status--dead {
+  color: var(--color-danger);
+  font-weight: 600;
 }

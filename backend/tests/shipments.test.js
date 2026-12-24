@@ -43,7 +43,9 @@ function fixture(i, now) {
 
 beforeAll(async () => {
   await seedHubs(pool);
-  await query('INSERT INTO hubs (name, lat, lng, is_active) VALUES ($1, 0, 0, false) ON CONFLICT DO NOTHING', [CLOSED_HUB]);
+  await query('INSERT INTO hubs (name, lat, lng, is_active) VALUES ($1, 0, 0, false) ON CONFLICT DO NOTHING', [
+    CLOSED_HUB,
+  ]);
   await query('DELETE FROM shipments'); // test database only (config refuses anything not named *_test)
   operator = await createTestUser('operator');
   api.set('Authorization', operator.authHeader);
@@ -86,8 +88,22 @@ describe('GET /api/shipments', () => {
     const shipment = res.body.data[0];
 
     expect(Object.keys(shipment).sort()).toEqual(
-      ['consignee', 'createdAt', 'createdBy', 'currentLocation', 'destination', 'expectedDeliveryDate',
-        'id', 'origin', 'shipmentNo', 'status', 'updatedAt', 'weightKg'].sort(),
+      [
+        'consignee',
+        'createdAt',
+        'createdBy',
+        'currentLocation',
+        'destination',
+        'expectedDeliveryDate',
+        'id',
+        'origin',
+        'shipmentNo',
+        'status',
+        'updatedAt',
+        'version',
+        'trackingCode',
+        'weightKg',
+      ].sort(),
     );
     expect(shipment).toMatchObject({ consignee: 'Rajesh Textiles', weightKg: 10, expectedDeliveryDate: null });
     expect(shipment.shipmentNo).toMatch(/^SHP-\d+$/);
@@ -189,10 +205,22 @@ describe('GET /api/shipments/:id', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.id).toBe(ids[2]);
-    expect(res.body.data.events.map((e) => e.status)).toEqual(['out_for_delivery', 'in_transit', 'in_transit', 'created']);
-    expect(Object.keys(res.body.data.events[0]).sort()).toEqual(
-      ['createdBy', 'eventTime', 'id', 'location', 'remarks', 'status'],
-    );
+    expect(res.body.data.events.map((e) => e.status)).toEqual([
+      'out_for_delivery',
+      'in_transit',
+      'in_transit',
+      'created',
+    ]);
+    expect(Object.keys(res.body.data.events[0]).sort()).toEqual([
+      'apiKey', // A-15: the partner key that posted it, or null
+      'createdBy',
+      'eventTime',
+      'id',
+      'location',
+      'recipientName',
+      'remarks',
+      'status',
+    ]);
     expect(res.body.data.currentLocation).toBe(res.body.data.events[0].location);
   });
 
@@ -219,7 +247,9 @@ describe('GET /api/shipments/:id', () => {
 
 describe('POST /api/shipments', () => {
   it('creates a shipment with status created and one timeline event', async () => {
-    const res = await api.post('/api/shipments').send({ ...validShipment(), expectedDeliveryDate: addDays(todayString(config.appTimezone), 3) });
+    const res = await api
+      .post('/api/shipments')
+      .send({ ...validShipment(), expectedDeliveryDate: addDays(todayString(config.appTimezone), 3) });
 
     expect(res.status).toBe(201);
     expect(res.body.data).toMatchObject({
@@ -303,7 +333,12 @@ describe('POST /api/shipments', () => {
     const res = await api.post('/api/shipments').send({});
 
     expect(res.status).toBe(400);
-    expect(res.body.error.details.map((d) => d.field).sort()).toEqual(['consignee', 'destination', 'origin', 'weightKg']);
+    expect(res.body.error.details.map((d) => d.field).sort()).toEqual([
+      'consignee',
+      'destination',
+      'origin',
+      'weightKg',
+    ]);
   });
 
   it('saves nothing when the request is invalid', async () => {

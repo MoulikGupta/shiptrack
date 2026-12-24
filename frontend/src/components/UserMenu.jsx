@@ -1,5 +1,5 @@
 import { useCallback, useId, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ROLE_LABELS } from '../auth/roles';
 import { useDismiss } from '../hooks/useDismiss';
@@ -29,8 +29,8 @@ export default function UserMenu() {
 
   if (!user) return null;
 
-  function handleSignOut() {
-    logout();
+  async function handleSignOut() {
+    await logout();
     navigate('/login', { replace: true });
   }
 
@@ -52,9 +52,11 @@ export default function UserMenu() {
           <p className="user-menu__name">{user.name}</p>
           {user.email && <p className="user-menu__email muted">{user.email}</p>}
           <p className="user-menu__role">
-            Signed in as{' '}
-            <span className={`role-badge role-badge--${user.role}`}>{ROLE_LABELS[user.role]}</span>
+            Signed in as <span className={`role-badge role-badge--${user.role}`}>{ROLE_LABELS[user.role]}</span>
           </p>
+          <Link to="/account/password" className="user-menu__link" onClick={close}>
+            Change password
+          </Link>
           <button type="button" className="button user-menu__signout" onClick={handleSignOut}>
             Sign out
           </button>

@@ -20,7 +20,11 @@ export default function StatusStepper({ status, delayedAt, compact = false }) {
         const isCurrent = index === reached;
         const state = index < reached ? 'done' : isCurrent ? 'current' : 'todo';
         return (
-          <li key={step} className={`stepper__step stepper__step--${state}`} aria-current={isCurrent ? 'step' : undefined}>
+          <li
+            key={step}
+            className={`stepper__step stepper__step--${state}`}
+            aria-current={isCurrent ? 'step' : undefined}
+          >
             <span className="visually-hidden">
               {getStatus(step).label}
               {isCurrent && isDelayed && ' · Delayed'}

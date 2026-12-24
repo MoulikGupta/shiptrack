@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { listShipments } from '../../api/shipments';
 import { useAuth } from '../../auth/AuthContext';
-import { canManageShipments } from '../../auth/roles';
+import { canManageShipments, isAdmin } from '../../auth/roles';
 import { useToast } from '../../toast/ToastContext';
 import NewShipmentModal from './NewShipmentModal';
+import ExportCsvButton from './ExportCsvButton';
 import { useApi } from '../../hooks/useApi';
+import { useLiveReload } from '../../live/LiveUpdatesContext';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import DataTable from '../../components/DataTable';
 import Pagination from '../../components/Pagination';
@@ -70,6 +72,7 @@ export default function ShipmentsPage() {
     list.reload();
     overall.reload();
   };
+  useLiveReload(refreshList); // A-10: rows and counts follow other people's changes
   // F-04: close, toast, refresh the list and open the new shipment in the panel.
   const handleCreated = (shipment) => {
     setCreating(false);
@@ -133,7 +136,13 @@ export default function ShipmentsPage() {
         </span>
       ),
     },
-    { key: 'weight', header: 'Weight', sortKey: 'weightKg', className: 'hide-narrow', render: (s) => formatWeight(s.weightKg) },
+    {
+      key: 'weight',
+      header: 'Weight',
+      sortKey: 'weightKg',
+      className: 'hide-narrow',
+      render: (s) => formatWeight(s.weightKg),
+    },
     { key: 'status', header: 'Status', sortKey: 'status', render: (s) => <StatusBadge status={s.status} /> },
     { key: 'eta', header: 'ETA', sortKey: 'expectedDeliveryDate', render: (s) => <EtaCell shipment={s} /> },
   ];
@@ -150,11 +159,20 @@ export default function ShipmentsPage() {
           <h1 className="page__title">Shipments</h1>
           <p className="page__subtitle">Select a shipment to see its timeline and details</p>
         </div>
-        {canManageShipments(user) && (
-          <button type="button" className="button button--primary" onClick={() => setCreating(true)}>
-            New shipment
-          </button>
-        )}
+        <div className="page__actions">
+          {/* The export uses the filters and sort on screen, but every page (E-05). */}
+          {isAdmin(user) && <ExportCsvButton query={{ q, status, ...rangeToDates(range), sortBy, sortDir }} />}
+          {canManageShipments(user) && (
+            <Link to="/shipments/import" className="button">
+              Import CSV
+            </Link>
+          )}
+          {canManageShipments(user) && (
+            <button type="button" className="button button--primary" onClick={() => setCreating(true)}>
+              New shipment
+            </button>
+          )}
+        </div>
       </div>
       {creating && <NewShipmentModal onClose={() => setCreating(false)} onCreated={handleCreated} />}
 
@@ -213,7 +231,11 @@ export default function ShipmentsPage() {
           </div>
 
           {meta && !list.error && (
-            <Pagination page={page} totalPages={meta.totalPages} onPageChange={(next) => updateFilters({ page: next })} />
+            <Pagination
+              page={page}
+              totalPages={meta.totalPages}
+              onPageChange={(next) => updateFilters({ page: next })}
+            />
           )}
         </div>
 

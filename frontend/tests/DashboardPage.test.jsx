@@ -15,24 +15,52 @@ const HUBS = [
   { id: 3, name: 'Kolkata', lat: 22.57, lng: 88.36 },
   { id: 4, name: 'Jaipur', lat: 26.91, lng: 75.79 },
 ];
-vi.mock('../src/hubs/HubsContext', () => ({ useHubs: () => ({ hubs: HUBS, loading: false, error: null, reload: vi.fn() }) }));
+vi.mock('../src/hubs/HubsContext', () => ({
+  useHubs: () => ({ hubs: HUBS, loading: false, error: null, reload: vi.fn() }),
+}));
 vi.mock('../src/api/dashboard', () => ({ getDashboardSummary: vi.fn(), getDashboardMap: vi.fn() }));
 
-const days = (counts) => counts.map((count, index) => ({ date: `2026-12-${String(4 + index).padStart(2, '0')}`, count }));
+const days = (counts) =>
+  counts.map((count, index) => ({ date: `2026-12-${String(4 + index).padStart(2, '0')}`, count }));
 
 const SUMMARY = {
   totals: { total: 1284, created: 41, inTransit: 312, outForDelivery: 37, delivered: 871, delayed: 23 },
   deliveriesPerDay: days([3, 0, 5, 8, 2, 0, 1, 4, 6, 7, 9, 2, 3, 12]),
   needsAttention: [{ id: 6, shipmentNo: 'SHP-1006', origin: 'Delhi', destination: 'Kolkata', remarks: 'Road closed' }],
   recentActivity: [
-    { eventId: 90, userName: 'Asha', shipmentId: 5, shipmentNo: 'SHP-1005', status: 'delivered', location: 'Mumbai', eventTime: '2026-12-17T08:00:00.000Z' },
+    {
+      eventId: 90,
+      userName: 'Asha',
+      shipmentId: 5,
+      shipmentNo: 'SHP-1005',
+      status: 'delivered',
+      location: 'Mumbai',
+      eventTime: '2026-12-17T08:00:00.000Z',
+    },
   ],
-  hubLoad: [{ hub: 'Mumbai', activeShipments: 91 }, { hub: 'Delhi', activeShipments: 40 }],
+  hubLoad: [
+    { hub: 'Mumbai', activeShipments: 91 },
+    { hub: 'Delhi', activeShipments: 40 },
+  ],
 };
 
 const MAP = [
-  { id: 6, shipmentNo: 'SHP-1006', origin: 'Delhi', destination: 'Kolkata', status: 'delayed', currentLocation: 'Jaipur' },
-  { id: 7, shipmentNo: 'SHP-1007', origin: 'Mumbai', destination: 'Delhi', status: 'in_transit', currentLocation: 'Mumbai' },
+  {
+    id: 6,
+    shipmentNo: 'SHP-1006',
+    origin: 'Delhi',
+    destination: 'Kolkata',
+    status: 'delayed',
+    currentLocation: 'Jaipur',
+  },
+  {
+    id: 7,
+    shipmentNo: 'SHP-1007',
+    origin: 'Mumbai',
+    destination: 'Delhi',
+    status: 'in_transit',
+    currentLocation: 'Mumbai',
+  },
 ];
 
 function LocationProbe() {
@@ -90,7 +118,9 @@ describe('Live network map', () => {
   });
 
   it('shows its own error with Retry while the numbers stay visible', async () => {
-    vi.mocked(getDashboardMap).mockRejectedValueOnce(new ApiError({ status: 0, code: 'NETWORK_ERROR', message: 'Cannot reach the server.' }));
+    vi.mocked(getDashboardMap).mockRejectedValueOnce(
+      new ApiError({ status: 0, code: 'NETWORK_ERROR', message: 'Cannot reach the server.' }),
+    );
     renderDashboard();
 
     expect(await screen.findByText(/Could not load the map/)).toBeInTheDocument();
@@ -113,7 +143,9 @@ describe('DashboardPage', () => {
   it('describes the deliveries chart in text and as a table', async () => {
     renderDashboard();
 
-    const chart = await screen.findByRole('img', { name: /Deliveries, last 14 days: 62 deliveries in total; most on 17 Dec \(12\)/ });
+    const chart = await screen.findByRole('img', {
+      name: /Deliveries, last 14 days: 62 deliveries in total; most on 17 Dec \(12\)/,
+    });
     expect(chart).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Deliveries, last 14 days' });
     expect(within(table).getAllByRole('row')).toHaveLength(15); // header + 14 days
@@ -134,7 +166,12 @@ describe('DashboardPage', () => {
 
   it('says so when there are no deliveries or delays', async () => {
     vi.mocked(getDashboardSummary).mockResolvedValue({
-      data: { ...SUMMARY, deliveriesPerDay: days(Array(14).fill(0)), needsAttention: [], totals: { ...SUMMARY.totals, delayed: 0 } },
+      data: {
+        ...SUMMARY,
+        deliveriesPerDay: days(Array(14).fill(0)),
+        needsAttention: [],
+        totals: { ...SUMMARY.totals, delayed: 0 },
+      },
     });
     renderDashboard();
 
@@ -157,7 +194,9 @@ describe('DashboardPage', () => {
   });
 
   it('shows one error with Retry when the summary cannot be loaded', async () => {
-    vi.mocked(getDashboardSummary).mockRejectedValueOnce(new ApiError({ status: 0, code: 'NETWORK_ERROR', message: 'Cannot reach the server.' }));
+    vi.mocked(getDashboardSummary).mockRejectedValueOnce(
+      new ApiError({ status: 0, code: 'NETWORK_ERROR', message: 'Cannot reach the server.' }),
+    );
     renderDashboard();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));

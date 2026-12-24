@@ -35,6 +35,9 @@ function signToken(user, { secret = config.jwtSecret, expiresIn = '1h' } = {}) {
 // Call in afterAll so each test file leaves the database as it found it.
 async function deleteTestUsers() {
   if (createdUserIds.length > 0) {
+    // API keys (A-15) point at their creator; the app never deletes either, tests clean up both.
+    await query('DELETE FROM api_keys WHERE created_by = ANY($1::bigint[])', [createdUserIds]);
+    await query('DELETE FROM webhook_endpoints WHERE created_by = ANY($1::bigint[])', [createdUserIds]); // A-14
     await query('DELETE FROM users WHERE id = ANY($1::bigint[])', [createdUserIds.splice(0)]);
   }
 }

@@ -20,6 +20,16 @@ Thumbs.db
 # Secrets
 *.pem
 
+# Database CA certificates (e.g. Supabase); downloaded per machine
+backend/certs/
+
+# Shipment documents stored on disk in development (E-04)
+backend/uploads/
+
+# Playwright browser tests (A-07): results, traces and HTML report
+test-results/
+playwright-report/
+
 # Private working notes (kept locally, not published)
 AGENTS.md
 AGENT_HANDOFF.md

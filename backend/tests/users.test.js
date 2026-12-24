@@ -36,8 +36,13 @@ describe('GET /api/users', () => {
     expect(res.status).toBe(200);
     const me = res.body.data.find((u) => u.id === admin.user.id);
     expect(me).toEqual({
-      id: admin.user.id, name: admin.user.name, email: admin.user.email, role: 'admin',
-      isActive: true, lastLoginAt: null, createdAt: expect.any(String),
+      id: admin.user.id,
+      name: admin.user.name,
+      email: admin.user.email,
+      role: 'admin',
+      isActive: true,
+      lastLoginAt: null,
+      createdAt: expect.any(String),
     });
     expect(JSON.stringify(res.body)).not.toMatch(/password/i);
     const roles = res.body.data.map((u) => u.role);
@@ -61,7 +66,12 @@ describe('POST /api/users', () => {
     const res = await asAdmin(request(app).post('/api/users')).send(VALID);
 
     expect(res.status).toBe(201);
-    expect(res.body.data).toMatchObject({ name: 'Nina Operator', email: `nina${DOMAIN}`, role: 'operator', isActive: true });
+    expect(res.body.data).toMatchObject({
+      name: 'Nina Operator',
+      email: `nina${DOMAIN}`,
+      role: 'operator',
+      isActive: true,
+    });
     const login = await request(app).post('/api/auth/login').send({ email: VALID.email, password: VALID.password });
     expect(login.status).toBe(200);
     expect(login.body.data.user.role).toBe('operator');
@@ -134,15 +144,15 @@ describe('PATCH /api/users/:id', () => {
     expect(on.body.data.isActive).toBe(true);
   });
 
-  it.each([[{ role: 'viewer' }, 'role'], [{ isActive: false }, 'isActive']])(
-    'rejects changing your own %o (409)',
-    async (change, field) => {
-      const res = await asAdmin(request(app).patch(`/api/users/${admin.user.id}`)).send(change);
+  it.each([
+    [{ role: 'viewer' }, 'role'],
+    [{ isActive: false }, 'isActive'],
+  ])('rejects changing your own %o (409)', async (change, field) => {
+    const res = await asAdmin(request(app).patch(`/api/users/${admin.user.id}`)).send(change);
 
-      expect(res.status).toBe(409);
-      expect(res.body.error.details[0].field).toBe(field);
-    },
-  );
+    expect(res.status).toBe(409);
+    expect(res.body.error.details[0].field).toBe(field);
+  });
 
   it('lets an admin rename themselves', async () => {
     const res = await asAdmin(request(app).patch(`/api/users/${admin.user.id}`)).send({ name: admin.user.name });
@@ -152,7 +162,9 @@ describe('PATCH /api/users/:id', () => {
 
   it('never leaves zero admins when two admins demote each other at the same time', async () => {
     const other = await createViaApi({ role: 'admin', email: `second${DOMAIN}` });
-    const otherLogin = await request(app).post('/api/auth/login').send({ email: `second${DOMAIN}`, password: VALID.password });
+    const otherLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: `second${DOMAIN}`, password: VALID.password });
     const otherHeader = `Bearer ${otherLogin.body.data.token}`;
 
     const [a, b] = await Promise.all([
@@ -162,10 +174,20 @@ describe('PATCH /api/users/:id', () => {
 
     // One wins; the loser was no longer an admin by the time its turn came.
     expect([a.status, b.status].sort()).toEqual([200, 403]);
-    const { rows } = await query("SELECT count(*)::int AS n FROM users WHERE id = ANY($1::bigint[]) AND role = 'admin' AND is_active", [[admin.user.id, other.id]]);
+    const { rows } = await query(
+      "SELECT count(*)::int AS n FROM users WHERE id = ANY($1::bigint[]) AND role = 'admin' AND is_active",
+      [[admin.user.id, other.id]],
+    );
     expect(rows[0].n).toBe(1);
     // Put the test admin back if it lost (other tests in this file use it).
     await query("UPDATE users SET role = 'admin' WHERE id = $1", [admin.user.id]);
+  });
+
+  it('rejects a non-numeric user id (400)', async () => {
+    const res = await asAdmin(request(app).patch('/api/users/abc')).send({ name: 'Nobody' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
   it('returns 404 for an unknown user', async () => {
@@ -186,7 +208,10 @@ describe('PATCH /api/users/:id', () => {
   });
 
   it('is forbidden for an operator (403)', async () => {
-    const res = await request(app).patch(`/api/users/${viewer.user.id}`).set('Authorization', operator.authHeader).send({ role: 'admin' });
+    const res = await request(app)
+      .patch(`/api/users/${viewer.user.id}`)
+      .set('Authorization', operator.authHeader)
+      .send({ role: 'admin' });
 
     expect(res.status).toBe(403);
   });

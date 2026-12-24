@@ -21,10 +21,25 @@ const STEP_HOURS = {
  */
 function buildStatusPath(finalStatus, { origin, destination, via, delayReason }) {
   const created = { status: STATUS.CREATED, location: origin, remarks: null, afterHours: 0 };
-  const pickedUp = { status: STATUS.IN_TRANSIT, location: origin, remarks: 'Picked up', afterHours: STEP_HOURS.pickedUp };
+  const pickedUp = {
+    status: STATUS.IN_TRANSIT,
+    location: origin,
+    remarks: 'Picked up',
+    afterHours: STEP_HOURS.pickedUp,
+  };
   const atVia = { status: STATUS.IN_TRANSIT, location: via, remarks: null, afterHours: STEP_HOURS.inTransitVia };
-  const outForDelivery = { status: STATUS.OUT_FOR_DELIVERY, location: destination, remarks: null, afterHours: STEP_HOURS.outForDelivery };
-  const delivered = { status: STATUS.DELIVERED, location: destination, remarks: 'Delivered to consignee', afterHours: STEP_HOURS.delivered };
+  const outForDelivery = {
+    status: STATUS.OUT_FOR_DELIVERY,
+    location: destination,
+    remarks: null,
+    afterHours: STEP_HOURS.outForDelivery,
+  };
+  const delivered = {
+    status: STATUS.DELIVERED,
+    location: destination,
+    remarks: 'Delivered to consignee',
+    afterHours: STEP_HOURS.delivered,
+  };
   const delayed = { status: STATUS.DELAYED, location: via, remarks: delayReason, afterHours: STEP_HOURS.delayed };
 
   const paths = {
@@ -66,8 +81,18 @@ async function insertShipmentWithEvents(db, shipment, events, userId) {
                             expected_delivery_date, created_by, created_at, updated_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      RETURNING id::int AS id`,
-    [shipment.origin, shipment.destination, shipment.consignee, shipment.weightKg, last.status, last.location,
-      shipment.expectedDeliveryDate ?? null, userId, events[0].eventTime, last.eventTime],
+    [
+      shipment.origin,
+      shipment.destination,
+      shipment.consignee,
+      shipment.weightKg,
+      last.status,
+      last.location,
+      shipment.expectedDeliveryDate ?? null,
+      userId,
+      events[0].eventTime,
+      last.eventTime,
+    ],
   );
   const shipmentId = rows[0].id;
   for (const event of events) {

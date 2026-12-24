@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDateTime, formatRelativeTime, formatShortDate } from '../src/utils/format';
+import { formatDateTime, formatFileSize, formatRelativeTime, formatShortDate } from '../src/utils/format';
 
 describe('formatShortDate', () => {
   const today = new Date(2026, 11, 17);
@@ -34,5 +34,14 @@ describe('formatRelativeTime', () => {
   it('shows the date itself after a week', () => {
     const iso = ago(8 * DAY);
     expect(formatRelativeTime(iso, now)).toBe(formatDateTime(iso));
+  });
+});
+
+describe('formatFileSize', () => {
+  it('uses bytes, then KB, then MB with one decimal at most', () => {
+    expect(formatFileSize(820)).toBe('820 B');
+    expect(formatFileSize(12698)).toBe('12.4 KB');
+    expect(formatFileSize(5 * 1024 * 1024)).toBe('5 MB');
+    expect(formatFileSize(1536 * 1024)).toBe('1.5 MB');
   });
 });

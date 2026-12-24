@@ -51,12 +51,25 @@ export default function UsersPage() {
   const columns = [
     { key: 'name', header: 'Name', render: (u) => <span className="users__name">{u.name}</span> },
     { key: 'email', header: 'Email', render: (u) => u.email },
-    { key: 'role', header: 'Role', render: (u) => <span className={`role-badge role-badge--${u.role}`}>{ROLE_LABELS[u.role]}</span> },
-    { key: 'status', header: 'Status', render: (u) => (u.isActive ? 'Active' : <span className="muted">Deactivated</span>) },
+    {
+      key: 'role',
+      header: 'Role',
+      render: (u) => <span className={`role-badge role-badge--${u.role}`}>{ROLE_LABELS[u.role]}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (u) => (u.isActive ? 'Active' : <span className="muted">Deactivated</span>),
+    },
     {
       key: 'lastLogin',
       header: 'Last sign-in',
-      render: (u) => (u.lastLoginAt ? <time dateTime={u.lastLoginAt}>{formatDateTime(u.lastLoginAt)}</time> : <span className="muted">Never</span>),
+      render: (u) =>
+        u.lastLoginAt ? (
+          <time dateTime={u.lastLoginAt}>{formatDateTime(u.lastLoginAt)}</time>
+        ) : (
+          <span className="muted">Never</span>
+        ),
     },
     {
       key: 'actions',
@@ -70,7 +83,9 @@ export default function UsersPage() {
               aria-label={`Role for ${u.name}`}
               value={u.role}
               disabled={busy}
-              onChange={(event) => change(u, { role: event.target.value }, `${u.name} is now ${ROLE_LABELS[event.target.value]}`)}
+              onChange={(event) =>
+                change(u, { role: event.target.value }, `${u.name} is now ${ROLE_LABELS[event.target.value]}`)
+              }
             >
               {Object.values(ROLES).map((role) => (
                 <option key={role} value={role}>
@@ -83,7 +98,9 @@ export default function UsersPage() {
               className="button"
               disabled={busy}
               aria-label={`${u.isActive ? 'Deactivate' : 'Reactivate'} ${u.name}`}
-              onClick={() => change(u, { isActive: !u.isActive }, `${u.name} ${u.isActive ? 'deactivated' : 'reactivated'}`)}
+              onClick={() =>
+                change(u, { isActive: !u.isActive }, `${u.name} ${u.isActive ? 'deactivated' : 'reactivated'}`)
+              }
             >
               {u.isActive ? 'Deactivate' : 'Reactivate'}
             </button>
@@ -99,7 +116,17 @@ export default function UsersPage() {
   } else if (users && users.length === 0) {
     body = <EmptyState message="No users yet." />;
   } else {
-    body = <DataTable caption="Users" columns={columns} rows={users} loading={loading && !users} sort={NO_SORT} onSort={() => {}} getRowKey={(u) => u.id} />;
+    body = (
+      <DataTable
+        caption="Users"
+        columns={columns}
+        rows={users}
+        loading={loading && !users}
+        sort={NO_SORT}
+        onSort={() => {}}
+        getRowKey={(u) => u.id}
+      />
+    );
   }
 
   return (

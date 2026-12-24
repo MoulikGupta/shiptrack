@@ -2,10 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getShipment } from '../../api/shipments';
 import { useAuth } from '../../auth/AuthContext';
-import { canManageShipments } from '../../auth/roles';
+import { canManageShipments, isAdmin } from '../../auth/roles';
 import AddEventForm from './AddEventForm';
+import CopyTrackingLinkButton from './CopyTrackingLinkButton';
+import DocumentsTab from './DocumentsTab';
 import EditShipmentForm from './EditShipmentForm';
+import RoutePlanForm from './RoutePlanForm';
+import RouteProgress, { RouteStopsTable } from './RouteProgress';
 import { useApi } from '../../hooks/useApi';
+import { useLiveReload } from '../../live/LiveUpdatesContext';
 import StatusBadge from '../../components/StatusBadge';
 import StatusStepper from '../../components/StatusStepper';
 import Tabs from '../../components/Tabs';
@@ -18,10 +23,10 @@ import { hasModifier, isTypingTarget } from '../../utils/keyboard';
 import { formatDate, formatDateTime, formatShortDate, formatWeight } from '../../utils/format';
 import { PROGRESS_STEPS, getProgressStep, getStatus } from '../../utils/status';
 
-// Documents (E-04) stays hidden until that feature is built (F-05).
 const TABS = [
   { id: 'timeline', label: 'Timeline' },
   { id: 'details', label: 'Details' },
+  { id: 'documents', label: 'Documents' },
 ];
 
 // 404 = no such shipment; 400 = id in the URL is not a valid number. Both mean "not found" to the user.
@@ -30,8 +35,20 @@ const NOT_FOUND_STATUSES = [400, 404];
 /**
  * The shipment's path for the map (E-02): origin, then each new event location in time order, then the
  * destination if it has not been reached. `reached` is the index of where the shipment is now.
+ * With a planned route (A-16) the map shows the plan instead, filled up to the stop reached last.
  */
 export function routeForMap(shipment) {
+  if (shipment.route) {
+    const planned = shipment.route.stops.map((stop) => stop.hub);
+    const reached = Math.max(shipment.route.currentStop, 0);
+    return {
+      id: shipment.id,
+      title: `${shipment.shipmentNo}, planned route, at ${planned[reached]}, ${getStatus(shipment.status).label}`,
+      status: shipment.status,
+      stops: planned,
+      reached,
+    };
+  }
   const stops = [shipment.origin];
   for (const event of [...shipment.events].reverse()) {
     if (stops.at(-1) !== event.location) stops.push(event.location);
@@ -75,8 +92,8 @@ export function findDelayedAt(events) {
   return events.find((event) => event.status !== 'delayed')?.status;
 }
 
-/** "Step 2 of 4: In transit · ETA 21 Dec" (mockup line under the progress bars) */
-function progressText(shipment, delayedAt) {
+/** "Step 2 of 4: In transit · ETA 21 Dec" (mockup line under the progress bars); also on /t/:code */
+export function progressText(shipment, delayedAt) {
   const step = getProgressStep(shipment.status, delayedAt);
   const parts = [`Step ${step + 1} of ${PROGRESS_STEPS.length}: ${getStatus(PROGRESS_STEPS[step]).label}`];
   if (shipment.status !== 'delivered' && shipment.expectedDeliveryDate) {
@@ -112,6 +129,7 @@ function DetailsList({ shipment }) {
       </time>,
     ],
     ['ETA', shipment.expectedDeliveryDate ? formatDate(shipment.expectedDeliveryDate) : '—'],
+    ['Tracking code', <code key="code">{shipment.trackingCode}</code>],
   ];
   return (
     <dl className="detail__list">
@@ -136,11 +154,14 @@ export default function ShipmentDetail({ id, closeTo, onChanged }) {
   const { data, loading, error, reload } = useApi(fetchShipment);
   const { user } = useAuth();
   const [editing, setEditing] = useState(false);
+  const [planning, setPlanning] = useState(false); // A-16 route planner open
   const canManage = canManageShipments(user);
   const handleChanged = () => {
     reload();
     onChanged?.();
   };
+  // A-10: someone else changed this shipment (the list reloads itself through ShipmentsPage).
+  useLiveReload(reload, (event) => event.shipmentId === Number(id));
   const [activeTab, setActiveTab] = useState('timeline');
   const headingRef = useRef(null);
   const shipment = data?.data;
@@ -157,12 +178,12 @@ export default function ShipmentDetail({ id, closeTo, onChanged }) {
   const navigate = useNavigate();
   useEffect(() => {
     function handleKeyDown(event) {
-      if (event.key !== 'Escape' || editing || hasModifier(event) || isTypingTarget(event.target)) return;
+      if (event.key !== 'Escape' || editing || planning || hasModifier(event) || isTypingTarget(event.target)) return;
       navigate(closeTo);
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [navigate, closeTo, editing]);
+  }, [navigate, closeTo, editing, planning]);
 
   const closeLink = (
     <Link to={closeTo} className="button detail__close">
@@ -199,6 +220,7 @@ export default function ShipmentDetail({ id, closeTo, onChanged }) {
         </p>
         <StatusStepper status={shipment.status} delayedAt={delayedAt} />
         <p className="detail__progress">{progressText(shipment, delayedAt)}</p>
+        {shipment.route && <RouteProgress route={shipment.route} delivered={shipment.status === 'delivered'} />}
         <Tabs tabs={TABS} activeId={activeTab} onChange={setActiveTab} label="Shipment information">
           {activeTab === 'timeline' ? (
             <>
@@ -207,23 +229,52 @@ export default function ShipmentDetail({ id, closeTo, onChanged }) {
               {canManage && <AddEventForm key={shipment.events.length} shipment={shipment} onAdded={handleChanged} />}
               <Timeline events={shipment.events} />
             </>
+          ) : activeTab === 'documents' ? (
+            <DocumentsTab shipmentId={shipment.id} canManage={canManage} delivered={shipment.status === 'delivered'} />
           ) : editing ? (
             <EditShipmentForm
               shipment={shipment}
-              onCancel={() => setEditing(false)}
+              onCancel={(changedMeanwhile) => {
+                setEditing(false);
+                // Someone else saved while the form was open: show their version.
+                if (changedMeanwhile) handleChanged();
+              }}
               onSaved={() => {
                 setEditing(false);
+                handleChanged();
+              }}
+            />
+          ) : planning ? (
+            <RoutePlanForm
+              shipment={shipment}
+              onCancel={() => setPlanning(false)}
+              onSaved={() => {
+                setPlanning(false);
                 handleChanged();
               }}
             />
           ) : (
             <>
               <DetailsList shipment={shipment} />
-              {canManage && (
-                <button type="button" className="button" onClick={() => setEditing(true)}>
-                  Edit
-                </button>
-              )}
+              {shipment.route && <RouteStopsTable route={shipment.route} />}
+              <div className="detail__actions">
+                {canManage && (
+                  <button type="button" className="button" onClick={() => setEditing(true)}>
+                    Edit
+                  </button>
+                )}
+                {/* A-16: a delivered shipment's route is history (the API refuses changes too). */}
+                {canManage && shipment.status !== 'delivered' && (
+                  <button type="button" className="button" onClick={() => setPlanning(true)}>
+                    {shipment.route ? 'Edit route' : 'Plan route'}
+                  </button>
+                )}
+                {canManage && <CopyTrackingLinkButton shipment={shipment} />}
+                {/* Admins can open this shipment's history in the activity log (A-02). */}
+                {isAdmin(user) && (
+                  <Link to={`/activity?entityType=shipment&entityId=${shipment.id}`}>Change history</Link>
+                )}
+              </div>
             </>
           )}
         </Tabs>

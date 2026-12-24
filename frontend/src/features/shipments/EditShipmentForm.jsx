@@ -3,7 +3,7 @@ import { updateShipment } from '../../api/shipments';
 import { useToast } from '../../toast/ToastContext';
 import { fieldErrorsFromApi } from '../../utils/formErrors';
 import ShipmentFields from './ShipmentFields';
-import { SHIPMENT_FIELDS, focusFirstInvalid, validateShipment } from './shipmentRules';
+import { FIELD_LABELS, SHIPMENT_FIELDS, focusFirstInvalid, validateShipment } from './shipmentRules';
 
 function toFormValues(shipment) {
   return {
@@ -26,12 +26,25 @@ function toApiValues(values) {
   };
 }
 
+// Fields whose saved value differs between two versions of the shipment, by label.
+function changedFieldLabels(before, after) {
+  const a = toApiValues(toFormValues(before));
+  const b = toApiValues(toFormValues(after));
+  return SHIPMENT_FIELDS.filter((field) => a[field] !== b[field]).map((field) => FIELD_LABELS[field]);
+}
+
 /**
- * Edit form on the Details tab (F-06). Sends only the fields that changed.
- * Origin/destination are locked once the status is no longer "created".
- * @param {{ shipment: object, onSaved: () => void, onCancel: () => void }} props
+ * Edit form on the Details tab (F-06). Sends only the fields that changed, plus the version the
+ * form started from (A-03). If someone else saved in the meantime the API answers 409 STALE_VERSION
+ * with the latest shipment: fields the user edited keep what they typed, the others show the latest
+ * values, and the form says what changed, so the user reviews and decides whether to save again.
+ * @param {{ shipment: object, onSaved: () => void, onCancel: (changedMeanwhile: boolean) => void }} props
+ *   onCancel gets true when the shipment changed meanwhile, so the panel can reload it
  */
-export default function EditShipmentForm({ shipment, onSaved, onCancel }) {
+export default function EditShipmentForm({ shipment: initialShipment, onSaved, onCancel }) {
+  // The version this form compares against and sends; replaced by the latest one after a 409.
+  const [shipment, setShipment] = useState(initialShipment);
+  const changedMeanwhile = shipment !== initialShipment;
   const idPrefix = `edit-${shipment.id}`;
   const idFor = (name) => `${idPrefix}-${name}`;
   const showToast = useToast();
@@ -57,16 +70,36 @@ export default function EditShipmentForm({ shipment, onSaved, onCancel }) {
     const saved = toApiValues(toFormValues(shipment));
     const changes = Object.fromEntries(SHIPMENT_FIELDS.filter((f) => next[f] !== saved[f]).map((f) => [f, next[f]]));
     if (Object.keys(changes).length === 0) {
-      onCancel(); // nothing to save
+      onCancel(changedMeanwhile); // nothing to save
       return;
     }
 
     setSubmitting(true);
     try {
-      await updateShipment(shipment.id, changes);
+      await updateShipment(shipment.id, { ...changes, version: shipment.version });
       showToast('Shipment updated');
       onSaved();
     } catch (error) {
+      if (error.code === 'STALE_VERSION' && error.current) {
+        const changed = changedFieldLabels(shipment, error.current);
+        // Fields the user did not touch take the latest saved value; otherwise saving again would
+        // quietly undo the other person's change. Fields the user edited keep what they typed.
+        const before = toFormValues(shipment);
+        const latest = toFormValues(error.current);
+        setValues((typed) =>
+          Object.fromEntries(
+            Object.entries(typed).map(([name, value]) => [name, value === before[name] ? latest[name] : value]),
+          ),
+        );
+        setShipment(error.current);
+        setFormError(
+          changed.length > 0
+            ? `${error.message} Changed meanwhile: ${changed.join(', ')}.`
+            : `${error.message} (Its status or history changed.)`,
+        );
+        setSubmitting(false);
+        return;
+      }
       const serverErrors = fieldErrorsFromApi(error);
       // 409 LOCKED_FIELD also names its field.
       if (error.status === 409 && error.details?.[0]) serverErrors[error.details[0].field] = error.message;
@@ -92,7 +125,7 @@ export default function EditShipmentForm({ shipment, onSaved, onCancel }) {
         </p>
       )}
       <div className="modal__actions">
-        <button type="button" className="button" onClick={onCancel}>
+        <button type="button" className="button" onClick={() => onCancel(changedMeanwhile)}>
           Cancel
         </button>
         <button type="submit" className="button button--primary" disabled={submitting}>

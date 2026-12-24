@@ -13,7 +13,7 @@ const EDITABLE_COLUMNS = { name: 'name', role: 'role', isActive: 'is_active' };
 // Case-insensitive lookup; uses the unique index on lower(email).
 async function findUserForLogin(email) {
   const { rows } = await query(
-    `SELECT ${PUBLIC_COLUMNS}, password_hash AS "passwordHash"
+    `SELECT ${PUBLIC_COLUMNS}, password_hash AS "passwordHash", locked_until AS "lockedUntil"
        FROM users WHERE lower(email) = lower($1)`,
     [email],
   );
@@ -25,8 +25,35 @@ async function findUserById(id) {
   return rows[0] ?? null;
 }
 
+/** A successful sign-in also clears the failed-sign-in count and any old lock (A-11). */
 async function updateLastLogin(id) {
-  await query('UPDATE users SET last_login_at = now() WHERE id = $1', [id]);
+  await query('UPDATE users SET last_login_at = now(), failed_logins = 0, locked_until = NULL WHERE id = $1', [id]);
+}
+
+/**
+ * Counts one failed sign-in (A-11). The failure that reaches maxFailures locks the account for
+ * lockMinutes and starts the count again. One UPDATE, so two failures at the same moment both count.
+ * @returns {Promise<Date|null>} the lock end when this failure locked the account, else null
+ */
+async function recordLoginFailure(id, maxFailures, lockMinutes) {
+  const { rows } = await query(
+    `UPDATE users SET
+       failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END,
+       locked_until  = CASE WHEN failed_logins + 1 >= $2 THEN now() + make_interval(mins => $3) ELSE locked_until END
+     WHERE id = $1
+     RETURNING CASE WHEN failed_logins = 0 THEN locked_until END AS "lockedUntil"`,
+    [id, maxFailures, lockMinutes],
+  );
+  return rows[0]?.lockedUntil ?? null;
+}
+
+async function findPasswordHash(id) {
+  const { rows } = await query('SELECT password_hash AS "passwordHash" FROM users WHERE id = $1', [id]);
+  return rows[0]?.passwordHash ?? null;
+}
+
+async function updatePasswordHash(client, id, passwordHash) {
+  await client.query('UPDATE users SET password_hash = $2 WHERE id = $1', [id, passwordHash]);
 }
 
 // Admins first, then operators, then viewers; alphabetical inside each role.
@@ -39,8 +66,9 @@ async function listUsers() {
 }
 
 /** @returns {Promise<object|null>} the new user, or null if the email is already taken */
-async function insertUser({ name, email, passwordHash, role }) {
-  const { rows } = await query(
+/** @param [db] a transaction client (the audit entry is written in the same transaction) */
+async function insertUser({ name, email, passwordHash, role }, db = { query }) {
+  const { rows } = await db.query(
     `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4)
      ON CONFLICT ((lower(email))) DO NOTHING
      RETURNING ${LIST_COLUMNS}`,
@@ -81,6 +109,9 @@ module.exports = {
   findUserForLogin,
   findUserById,
   updateLastLogin,
+  recordLoginFailure,
+  findPasswordHash,
+  updatePasswordHash,
   listUsers,
   insertUser,
   lockActiveAdmins,

@@ -54,8 +54,17 @@ const lastListCall = () => listShipments.mock.calls.filter(([p]) => p.pageSize !
 beforeEach(() => {
   listShipments.mockReset();
   listShipments.mockImplementation(async (params) =>
-    params.pageSize === 1 ? listResponse([shipment()], 30) : listResponse([shipment(), shipment({ id: 2, shipmentNo: 'SHP-1002', status: 'delivered' })], 2),
+    params.pageSize === 1
+      ? listResponse([shipment()], 30)
+      : listResponse([shipment(), shipment({ id: 2, shipmentNo: 'SHP-1002', status: 'delivered' })], 2),
   );
+});
+
+it('hides Export CSV from a viewer (admins only, E-05)', async () => {
+  renderAt('/shipments');
+
+  await screen.findByText('SHP-1001');
+  expect(screen.queryByRole('button', { name: 'Export CSV' })).not.toBeInTheDocument();
 });
 
 describe('ShipmentsPage', () => {
@@ -72,7 +81,13 @@ describe('ShipmentsPage', () => {
     renderAt('/shipments?status=delayed&page=2&sortBy=weightKg&sortDir=asc');
     await screen.findByRole('link', { name: 'SHP-1001' });
 
-    expect(lastListCall()).toMatchObject({ status: 'delayed', page: 2, pageSize: 20, sortBy: 'weightKg', sortDir: 'asc' });
+    expect(lastListCall()).toMatchObject({
+      status: 'delayed',
+      page: 2,
+      pageSize: 20,
+      sortBy: 'weightKg',
+      sortDir: 'asc',
+    });
     // Sort and page do not affect which quick filter is active.
     expect(screen.getByRole('button', { name: 'Delayed' })).toHaveAttribute('aria-pressed', 'true');
   });
@@ -120,7 +135,9 @@ describe('ShipmentsPage', () => {
   });
 
   it('offers "Clear filters" when nothing matches, and clears the search box', async () => {
-    listShipments.mockImplementation(async (params) => (params.pageSize === 1 ? listResponse([shipment()], 30) : listResponse([], 0)));
+    listShipments.mockImplementation(async (params) =>
+      params.pageSize === 1 ? listResponse([shipment()], 30) : listResponse([], 0),
+    );
     renderAt('/shipments?q=zzz&status=delayed');
 
     await userEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));

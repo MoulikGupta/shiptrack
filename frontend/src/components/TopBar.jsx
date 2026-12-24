@@ -10,9 +10,15 @@ import UserMenu from './UserMenu';
 const NAV_LINKS = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/shipments', label: 'Shipments' },
+  { to: '/insights', label: 'Insights' },
 ];
-// Only admins see the Users link (F-02 acceptance); the route itself is guarded too.
-const ADMIN_LINKS = [{ to: '/users', label: 'Users' }];
+// Only admins see these links (F-02 acceptance, A-02); the routes themselves are guarded too.
+const ADMIN_LINKS = [
+  { to: '/users', label: 'Users' },
+  { to: '/activity', label: 'Activity' },
+  { to: '/partner-keys', label: 'API keys' }, // A-15; the path must not start with /api (proxied)
+  { to: '/webhooks', label: 'Webhooks' }, // A-14
+];
 
 export default function TopBar() {
   const { user } = useAuth();

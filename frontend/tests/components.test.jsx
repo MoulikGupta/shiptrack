@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import StatusBadge from '../src/components/StatusBadge';
 import StatusStepper from '../src/components/StatusStepper';
 import Tabs from '../src/components/Tabs';
+import Timeline from '../src/components/Timeline';
 import ErrorState from '../src/components/ErrorState';
 import EmptyState from '../src/components/EmptyState';
 import { initials } from '../src/components/UserMenu';
@@ -127,5 +128,36 @@ describe('UserMenu initials', () => {
     expect(initials('Asha K Rao')).toBe('AR');
     expect(initials('admin')).toBe('A');
     expect(initials('  ')).toBe('?');
+  });
+});
+
+describe('Timeline', () => {
+  it('shows who received a delivery (A-12)', () => {
+    render(
+      <Timeline
+        events={[
+          {
+            id: 2,
+            status: 'delivered',
+            location: 'Mumbai',
+            remarks: null,
+            recipientName: 'Meera Iyer',
+            eventTime: '2026-12-20T05:00:00.000Z',
+          },
+          {
+            id: 1,
+            status: 'created',
+            location: 'Delhi',
+            remarks: null,
+            recipientName: null,
+            eventTime: '2026-12-19T05:00:00.000Z',
+          },
+        ]}
+      />,
+    );
+
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('received by Meera Iyer');
+    expect(items[1]).not.toHaveTextContent('received by');
   });
 });

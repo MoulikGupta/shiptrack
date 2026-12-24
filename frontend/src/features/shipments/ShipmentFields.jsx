@@ -37,17 +37,34 @@ export default function ShipmentFields({ idPrefix, values, errors, onChange, rou
         </p>
       )}
       <div className="form-grid">
-        <FormField {...field('origin')} label="Origin" as="select" disabled={hubsLoading || routeLocked} hint={lockHint}>
+        <FormField
+          {...field('origin')}
+          label="Origin"
+          as="select"
+          disabled={hubsLoading || routeLocked}
+          hint={lockHint}
+        >
           {hubOptions(values.origin)}
         </FormField>
-        <FormField {...field('destination')} label="Destination" as="select" disabled={hubsLoading || routeLocked} hint={lockHint}>
+        <FormField
+          {...field('destination')}
+          label="Destination"
+          as="select"
+          disabled={hubsLoading || routeLocked}
+          hint={lockHint}
+        >
           {hubOptions(values.destination)}
         </FormField>
       </div>
       <FormField {...field('consignee')} label="Consignee" autoComplete="organization" maxLength={CONSIGNEE_MAX} />
       <div className="form-grid">
         <FormField {...field('weightKg')} label="Weight (kg)" inputMode="decimal" />
-        <FormField {...field('expectedDeliveryDate')} label="Expected delivery (optional)" type="date" min={todayString()} />
+        <FormField
+          {...field('expectedDeliveryDate')}
+          label="Expected delivery (optional)"
+          type="date"
+          min={todayString()}
+        />
       </div>
     </>
   );

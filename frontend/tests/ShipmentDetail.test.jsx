@@ -50,7 +50,13 @@ const shipmentWithEvents = (overrides) => ({
   createdAt: '2026-12-15T04:30:00.000Z',
   updatedAt: '2026-12-16T04:30:00.000Z',
   events: [
-    event({ id: 2, status: 'in_transit', location: 'Hyderabad', remarks: 'Picked up', eventTime: '2026-12-16T04:30:00.000Z' }),
+    event({
+      id: 2,
+      status: 'in_transit',
+      location: 'Hyderabad',
+      remarks: 'Picked up',
+      eventTime: '2026-12-16T04:30:00.000Z',
+    }),
     event({ id: 1 }),
   ],
   ...overrides,
@@ -105,7 +111,6 @@ describe('Shipment detail panel', () => {
     const details = screen.getByRole('tabpanel');
     expect(within(details).getByText('Sample Admin')).toBeInTheDocument();
     expect(within(details).getByText('ETA').nextSibling).toHaveTextContent('—');
-    expect(screen.queryByRole('tab', { name: 'Documents' })).not.toBeInTheDocument();
   });
 
   it('Close goes back to the list and keeps the list filters', async () => {
@@ -113,11 +118,17 @@ describe('Shipment detail panel', () => {
     renderAt('/shipments/1?status=in_transit');
 
     await screen.findByRole('heading', { name: 'SHP-1001' });
-    expect(within(panel()).getByRole('link', { name: 'Close' })).toHaveAttribute('href', '/shipments?status=in_transit');
+    expect(within(panel()).getByRole('link', { name: 'Close' })).toHaveAttribute(
+      'href',
+      '/shipments?status=in_transit',
+    );
   });
 
   it('returns keyboard focus to the shipment link in the list after Close', async () => {
-    listShipments.mockResolvedValue({ data: [shipmentWithEvents()], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } });
+    listShipments.mockResolvedValue({
+      data: [shipmentWithEvents()],
+      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+    });
     getShipment.mockResolvedValue({ data: shipmentWithEvents() });
     renderAt('/shipments/1');
 
@@ -129,7 +140,10 @@ describe('Shipment detail panel', () => {
   });
 
   it('Escape closes the panel and keeps the list filters', async () => {
-    listShipments.mockResolvedValue({ data: [shipmentWithEvents()], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } });
+    listShipments.mockResolvedValue({
+      data: [shipmentWithEvents()],
+      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+    });
     getShipment.mockResolvedValue({ data: shipmentWithEvents() });
     renderAt('/shipments/1?status=in_transit');
 
@@ -141,7 +155,10 @@ describe('Shipment detail panel', () => {
   });
 
   it('Escape inside a form field does not close the panel', async () => {
-    listShipments.mockResolvedValue({ data: [shipmentWithEvents()], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } });
+    listShipments.mockResolvedValue({
+      data: [shipmentWithEvents()],
+      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
+    });
     getShipment.mockResolvedValue({ data: shipmentWithEvents() });
     renderAt('/shipments/1');
 
@@ -209,14 +226,27 @@ describe('routeForMap', () => {
 
   it('goes origin -> each new location -> destination, with the current stop marked', () => {
     // events come newest first from the API
-    const route = routeForMap({ ...base, status: 'delayed', events: [event('delayed', 'Lucknow'), event('in_transit', 'Lucknow'), event('in_transit', 'Agra'), event('created', 'Delhi')] });
+    const route = routeForMap({
+      ...base,
+      status: 'delayed',
+      events: [
+        event('delayed', 'Lucknow'),
+        event('in_transit', 'Lucknow'),
+        event('in_transit', 'Agra'),
+        event('created', 'Delhi'),
+      ],
+    });
 
     expect(route.stops).toEqual(['Delhi', 'Agra', 'Lucknow', 'Kolkata']);
     expect(route.reached).toBe(2);
   });
 
   it('ends at the destination once delivered (everything travelled)', () => {
-    const route = routeForMap({ ...base, status: 'delivered', events: [event('delivered', 'Kolkata'), event('in_transit', 'Patna'), event('created', 'Delhi')] });
+    const route = routeForMap({
+      ...base,
+      status: 'delivered',
+      events: [event('delivered', 'Kolkata'), event('in_transit', 'Patna'), event('created', 'Delhi')],
+    });
 
     expect(route.stops).toEqual(['Delhi', 'Patna', 'Kolkata']);
     expect(route.reached).toBe(2);

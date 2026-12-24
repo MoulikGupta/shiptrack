@@ -26,14 +26,29 @@ const DEMO_USERS = [
 ];
 
 const CONSIGNEES = [
-  'Rajesh Textiles', 'Sharma Electronics', 'Green Valley Foods', 'Patel Pharma', 'Sunrise Auto Parts',
-  'Lakshmi Silks', 'Metro Hardware', 'Blue Ocean Exports', 'Kaveri Agro', 'Northstar Furniture',
-  'Om Sai Traders', 'Deccan Paper Mills', 'Himalaya Herbals Depot', 'City Book House', 'Royal Ceramics',
+  'Rajesh Textiles',
+  'Sharma Electronics',
+  'Green Valley Foods',
+  'Patel Pharma',
+  'Sunrise Auto Parts',
+  'Lakshmi Silks',
+  'Metro Hardware',
+  'Blue Ocean Exports',
+  'Kaveri Agro',
+  'Northstar Furniture',
+  'Om Sai Traders',
+  'Deccan Paper Mills',
+  'Himalaya Herbals Depot',
+  'City Book House',
+  'Royal Ceramics',
 ];
 
 const DELAY_REASONS = [
-  'Awaiting replacement vehicle', 'Road closure due to heavy rain', 'Held at state border checkpost',
-  'Consignee premises closed', 'Sorting backlog at hub',
+  'Awaiting replacement vehicle',
+  'Road closure due to heavy rain',
+  'Held at state border checkpost',
+  'Consignee premises closed',
+  'Sorting backlog at hub',
 ];
 
 // Small deterministic random generator (mulberry32): the same --seed gives the same data.
@@ -94,10 +109,10 @@ async function upsertDemoUsers(client) {
       [user.name, user.email, passwordHash, user.role],
     );
   }
-  const { rows } = await client.query(
-    `SELECT id::int AS id FROM users WHERE is_active AND role IN ($1, $2)`,
-    [ROLES.ADMIN, ROLES.OPERATOR],
-  );
+  const { rows } = await client.query(`SELECT id::int AS id FROM users WHERE is_active AND role IN ($1, $2)`, [
+    ROLES.ADMIN,
+    ROLES.OPERATOR,
+  ]);
   return rows.map((row) => row.id);
 }
 
@@ -141,8 +156,9 @@ async function main() {
   await withTransaction(async (client) => {
     const creatorIds = await upsertDemoUsers(client);
     // Oldest first, so shipment numbers increase with creation time.
-    const planned = Array.from({ length: count }, () => buildShipment(random, now))
-      .sort((a, b) => a.events[0].eventTime - b.events[0].eventTime);
+    const planned = Array.from({ length: count }, () => buildShipment(random, now)).sort(
+      (a, b) => a.events[0].eventTime - b.events[0].eventTime,
+    );
     for (const { shipment, events } of planned) {
       const creatorId = creatorIds[Math.floor(random() * creatorIds.length)];
       await insertShipmentWithEvents(client, shipment, events, creatorId);

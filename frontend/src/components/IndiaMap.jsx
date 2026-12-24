@@ -48,7 +48,11 @@ export default function IndiaMap({ hubs, routes = [], showLines = true, detailed
       route.stops.forEach((stop, index) => {
         const next = route.stops[index + 1];
         if (next === undefined || next === stop || !known(stop) || !known(next)) return;
-        segments.push({ key: `${route.id}-${index}`, d: curve(position.get(stop), position.get(next)), done: index < route.reached });
+        segments.push({
+          key: `${route.id}-${index}`,
+          d: curve(position.get(stop), position.get(next)),
+          done: index < route.reached,
+        });
       });
     }
   }
@@ -76,7 +80,11 @@ export default function IndiaMap({ hubs, routes = [], showLines = true, detailed
       <path d={INDIA_OUTLINE_PATH} className="india-map__land" />
 
       {segments.map((segment) => (
-        <path key={segment.key} d={segment.d} className={segment.done ? 'india-map__route india-map__route--done' : 'india-map__route'} />
+        <path
+          key={segment.key}
+          d={segment.d}
+          className={segment.done ? 'india-map__route india-map__route--done' : 'india-map__route'}
+        />
       ))}
 
       {/* Hub dots under the pins, so a pin at a labelled hub stays visible. */}
@@ -106,7 +114,13 @@ export default function IndiaMap({ hubs, routes = [], showLines = true, detailed
         const [x, y] = position.get(name);
         const left = LABEL_ON_LEFT.has(name);
         return (
-          <text key={name} x={left ? x - 7 : x + 7} y={y + 4} textAnchor={left ? 'end' : 'start'} className="india-map__hub-name">
+          <text
+            key={name}
+            x={left ? x - 7 : x + 7}
+            y={y + 4}
+            textAnchor={left ? 'end' : 'start'}
+            className="india-map__hub-name"
+          >
             {name}
           </text>
         );

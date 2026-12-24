@@ -9,9 +9,14 @@ const { PASSWORD_MIN, PASSWORD_MAX, HAS_LETTER, HAS_DIGIT } = require('../src/mo
 // Same rules as creating a user (IMPLEMENTATION.md F-02 §4).
 const adminSchema = z.object({
   name: z.string({ error: 'SEED_ADMIN_NAME is required' }).trim().min(2).max(100),
-  email: z.string({ error: 'SEED_ADMIN_EMAIL is required' }).trim().toLowerCase().max(254)
+  email: z
+    .string({ error: 'SEED_ADMIN_EMAIL is required' })
+    .trim()
+    .toLowerCase()
+    .max(254)
     .pipe(z.email('SEED_ADMIN_EMAIL must be a valid email')),
-  password: z.string({ error: 'SEED_ADMIN_PASSWORD is required' })
+  password: z
+    .string({ error: 'SEED_ADMIN_PASSWORD is required' })
     .min(PASSWORD_MIN, `SEED_ADMIN_PASSWORD must be ${PASSWORD_MIN}–${PASSWORD_MAX} characters`)
     .max(PASSWORD_MAX, `SEED_ADMIN_PASSWORD must be ${PASSWORD_MIN}–${PASSWORD_MAX} characters`)
     .regex(HAS_LETTER, 'SEED_ADMIN_PASSWORD needs at least one letter')

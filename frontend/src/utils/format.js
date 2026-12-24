@@ -37,6 +37,25 @@ export function formatWeight(kg) {
   return `${formatNumber(kg)} kg`;
 }
 
+const BYTES_PER_KB = 1024;
+const sizeFormat = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
+
+const HOURS_PER_DAY = 24;
+const DAYS_FROM_HOURS = 48;
+
+/** A duration: "36 h" below two days, "2.5 days" from then on (A-09 insights). */
+export function formatHours(hours) {
+  if (hours < DAYS_FROM_HOURS) return `${sizeFormat.format(hours)} h`;
+  return `${sizeFormat.format(hours / HOURS_PER_DAY)} days`;
+}
+
+/** "820 B", "12.4 KB", "4.8 MB" (1 KB = 1024 bytes, as file managers show it) */
+export function formatFileSize(bytes) {
+  if (bytes < BYTES_PER_KB) return `${bytes} B`;
+  if (bytes < BYTES_PER_KB * BYTES_PER_KB) return `${sizeFormat.format(bytes / BYTES_PER_KB)} KB`;
+  return `${sizeFormat.format(bytes / (BYTES_PER_KB * BYTES_PER_KB))} MB`;
+}
+
 const relativeFormat = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' });
 // Largest unit first; a time is shown in the first unit it reaches ("3 hours ago", not "180 minutes ago").
 const RELATIVE_UNITS = [

@@ -1,0 +1,4 @@
+# Generated or third-party files that Prettier must not rewrite (T5.2).
+coverage/
+dist/
+package-lock.json

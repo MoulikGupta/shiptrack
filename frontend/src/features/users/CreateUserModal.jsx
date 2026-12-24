@@ -55,8 +55,25 @@ export default function CreateUserModal({ onClose, onCreated }) {
     <Modal title="Create user" onClose={onClose}>
       <form onSubmit={handleSubmit} noValidate>
         <div className="form-grid">
-          <FormField id={idFor('name')} name="name" label="Name" autoComplete="off" value={values.name} onChange={handleChange} error={fieldErrors.name} />
-          <FormField id={idFor('email')} name="email" type="email" label="Email" autoComplete="off" value={values.email} onChange={handleChange} error={fieldErrors.email} />
+          <FormField
+            id={idFor('name')}
+            name="name"
+            label="Name"
+            autoComplete="off"
+            value={values.name}
+            onChange={handleChange}
+            error={fieldErrors.name}
+          />
+          <FormField
+            id={idFor('email')}
+            name="email"
+            type="email"
+            label="Email"
+            autoComplete="off"
+            value={values.email}
+            onChange={handleChange}
+            error={fieldErrors.email}
+          />
           <FormField
             id={idFor('password')}
             name="password"
@@ -68,7 +85,15 @@ export default function CreateUserModal({ onClose, onCreated }) {
             onChange={handleChange}
             error={fieldErrors.password}
           />
-          <FormField id={idFor('role')} name="role" as="select" label="Role" value={values.role} onChange={handleChange} error={fieldErrors.role}>
+          <FormField
+            id={idFor('role')}
+            name="role"
+            as="select"
+            label="Role"
+            value={values.role}
+            onChange={handleChange}
+            error={fieldErrors.role}
+          >
             {Object.values(ROLES).map((role) => (
               <option key={role} value={role}>
                 {ROLE_LABELS[role]}

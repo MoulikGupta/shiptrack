@@ -28,7 +28,11 @@ describe('seedAdmin', () => {
 
   it('creates one admin with a bcrypt hash and does not change it on a second run', async () => {
     const created = await seedAdmin(pool, input, BCRYPT_COST);
-    const again = await seedAdmin(pool, { ...input, email: adminEmail.toUpperCase(), password: 'OtherPassw0rd' }, BCRYPT_COST);
+    const again = await seedAdmin(
+      pool,
+      { ...input, email: adminEmail.toUpperCase(), password: 'OtherPassw0rd' },
+      BCRYPT_COST,
+    );
 
     const { rows } = await query('SELECT role, password_hash FROM users WHERE lower(email) = lower($1)', [adminEmail]);
     expect(created).toBe(true);

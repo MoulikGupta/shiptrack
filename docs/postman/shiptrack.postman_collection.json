@@ -38,6 +38,34 @@
     {
       "key": "viewerToken",
       "value": ""
+    },
+    {
+      "key": "shipmentVersion",
+      "value": ""
+    },
+    {
+      "key": "idempotencyKey",
+      "value": ""
+    },
+    {
+      "key": "trackingCode",
+      "value": ""
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    },
+    {
+      "key": "apiKeyId",
+      "value": ""
+    },
+    {
+      "key": "webhookId",
+      "value": ""
+    },
+    {
+      "key": "webhookSecret",
+      "value": ""
     }
   ],
   "item": [
@@ -273,6 +301,146 @@
               "type": "noauth"
             }
           }
+        },
+        {
+          "name": "Refresh session (cookie, A-11)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const { data } = pm.response.json();",
+                  "pm.test('returns a new access token', () => pm.expect(data.token).to.be.a('string'));",
+                  "pm.test('sets a new refresh cookie', () => pm.expect(pm.response.headers.get('Set-Cookie')).to.match(/^shiptrack_refresh=.+HttpOnly/));",
+                  "pm.collectionVariables.set('token', data.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Postman keeps the `shiptrack_refresh` cookie from Sign in and sends it here. The old cookie stops working (rotation); sending it again would end that sign-in on every device.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Change password - wrong current (400, A-11)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('points at currentPassword', () => pm.expect(pm.response.json().error.details[0].field).to.eql('currentPassword'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/change-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "change-password"
+              ]
+            },
+            "description": "Never changes the password: the current one is wrong on purpose. A real change signs out the user's other sessions.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"not-the-password-1\",\n  \"newPassword\": \"Another-pass-2\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Sign out (204, A-11)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Revokes the refresh token on the server and clears the cookie. The 15-minute access token used by the rest of the run keeps working until it expires.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Refresh after sign-out (401, A-11)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.response.to.have.status(401));",
+                  "pm.test('error code is UNAUTHENTICATED', () => pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "No cookie any more (cleared by Sign out), so the session cannot be renewed.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
         }
       ]
     },
@@ -376,6 +544,74 @@
                 "map"
               ]
             }
+          }
+        },
+        {
+          "name": "Insights (last 90 days)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('has the four figures', () => pm.expect(data).to.have.all.keys('from','to','onTime','lanes','hubDwell','delayTrend'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/insights",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "insights"
+              ]
+            },
+            "description": "A-09. Optional ?from=YYYY-MM-DD&to=YYYY-MM-DD (at most 366 days)."
+          }
+        },
+        {
+          "name": "Insights - from after to (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/insights?from=2026-12-10&to=2026-12-01",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "insights"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "2026-12-10"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-01"
+                }
+              ]
+            },
+            "description": "A-09. Optional ?from=YYYY-MM-DD&to=YYYY-MM-DD (at most 366 days)."
           }
         }
       ]
@@ -513,6 +749,50 @@
           }
         },
         {
+          "name": "Export CSV (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('is a CSV download', () => { pm.expect(pm.response.headers.get('Content-Type')).to.include('text/csv'); pm.expect(pm.response.headers.get('Content-Disposition')).to.match(/^attachment; filename=\"shipments-\\d{4}-\\d{2}-\\d{2}\\.csv\"$/); });",
+                  "pm.test('starts with the spec header', () => pm.expect(pm.response.text().split('\\r\\n')[0]).to.eql('shipment_no,origin,destination,consignee,weight_kg,status,expected_delivery_date,created_by,created_at'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/export.csv?status=delayed&sortBy=createdAt&sortDir=desc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "export.csv"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "delayed"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "createdAt"
+                },
+                {
+                  "key": "sortDir",
+                  "value": "desc"
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "Create shipment",
           "event": [
             {
@@ -527,7 +807,19 @@
                   "  pm.expect(data.shipmentNo).to.match(/^SHP-\\d+$/);",
                   "  pm.expect(data.events).to.have.length(1);",
                   "});",
-                  "pm.collectionVariables.set('shipmentId', data.id);"
+                  "pm.collectionVariables.set('shipmentId', data.id);",
+                  "pm.collectionVariables.set('trackingCode', data.trackingCode);",
+                  "pm.collectionVariables.set('shipmentVersion', data.version);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A new key for each run; the next request repeats it (A-04).",
+                  "pm.collectionVariables.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));"
                 ]
               }
             }
@@ -538,6 +830,10 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
               }
             ],
             "url": {
@@ -554,6 +850,49 @@
               "raw": "{\n  \"origin\": \"Bengaluru\",\n  \"destination\": \"Jaipur\",\n  \"consignee\": \"Postman Test Co\",\n  \"weightKg\": 12.5\n}"
             },
             "description": "Admin/operator. Origin and destination must be active hub names. Optional `expectedDeliveryDate` (YYYY-MM-DD, today or later)."
+          }
+        },
+        {
+          "name": "Create shipment - repeat with the same key (no second shipment)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('marked as replayed', () => pm.expect(pm.response.headers.get('Idempotency-Replayed')).to.eql('true'));",
+                  "pm.test('same shipment as before', () => pm.expect(pm.response.json().data.id).to.eql(Number(pm.collectionVariables.get('shipmentId'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/shipments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"origin\": \"Bengaluru\",\n  \"destination\": \"Jaipur\",\n  \"consignee\": \"Postman Test Co\",\n  \"weightKg\": 12.5\n}"
+            },
+            "description": "Sends the same body with the same Idempotency-Key: the API returns the first answer instead of creating another shipment (A-04)."
           }
         },
         {
@@ -661,7 +1000,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('changed', () => pm.expect(pm.response.json().data).to.include({ consignee: 'Postman Edited Co', destination: 'Pune' }));"
+                  "pm.test('changed', () => pm.expect(pm.response.json().data).to.include({ consignee: 'Postman Edited Co', destination: 'Pune' }));",
+                  "pm.collectionVariables.set('shipmentVersion', pm.response.json().data.version);"
                 ]
               }
             }
@@ -686,9 +1026,102 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"consignee\": \"Postman Edited Co\",\n  \"destination\": \"Pune\"\n}"
+              "raw": "{\n  \"consignee\": \"Postman Edited Co\",\n  \"destination\": \"Pune\",\n  \"version\": {{shipmentVersion}}\n}"
             },
-            "description": "Send only the fields to change. Origin/destination only while the status is `created`."
+            "description": "Send only the fields to change, plus `version` (the shipment's current version, A-03). Origin/destination only while the status is `created`."
+          }
+        },
+        {
+          "name": "Plan route (A-16)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Planned times relative to now: origin now, Hyderabad in 1 day, Pune in 2 days.",
+                  "const at = (days) => new Date(Date.now() + days * 86400000).toISOString();",
+                  "pm.collectionVariables.set('routeT0', at(0));",
+                  "pm.collectionVariables.set('routeT1', at(1));",
+                  "pm.collectionVariables.set('routeT2', at(2));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const route = pm.response.json().data.route;",
+                  "pm.test('three stops, at the origin', () => { pm.expect(route.stops.map((s) => s.hub)).to.eql(['Bengaluru', 'Hyderabad', 'Pune']); pm.expect(route.currentStop).to.equal(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/{{shipmentId}}/route",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "{{shipmentId}}",
+                "route"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stops\": [\n    { \"hub\": \"Bengaluru\", \"plannedArrival\": \"{{routeT0}}\" },\n    { \"hub\": \"Hyderabad\", \"plannedArrival\": \"{{routeT1}}\" },\n    { \"hub\": \"Pune\", \"plannedArrival\": \"{{routeT2}}\" }\n  ]\n}"
+            },
+            "description": "Admin/operator. The whole plan: first stop = origin, last = destination (Pune after the edit above), known hubs, no hub twice, times increasing. The shipment detail then carries `route` with progress, predicted arrival and `atRisk`."
+          }
+        },
+        {
+          "name": "Plan route - not ending at destination (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('names the last stop', () => pm.expect(pm.response.json().error.details[0].field).to.equal('stops.1.hub'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/{{shipmentId}}/route",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "{{shipmentId}}",
+                "route"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stops\": [\n    { \"hub\": \"Bengaluru\", \"plannedArrival\": \"{{routeT0}}\" },\n    { \"hub\": \"Mumbai\", \"plannedArrival\": \"{{routeT2}}\" }\n  ]\n}"
+            }
           }
         },
         {
@@ -700,7 +1133,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 201', () => pm.response.to.have.status(201));",
-                  "pm.test('shipment moved', () => pm.expect(pm.response.json().data.shipment).to.include({ status: 'in_transit', currentLocation: 'Hyderabad' }));"
+                  "pm.test('shipment moved', () => pm.expect(pm.response.json().data.shipment).to.include({ status: 'in_transit', currentLocation: 'Hyderabad' }));",
+                  "pm.collectionVariables.set('shipmentVersion', pm.response.json().data.shipment.version);"
                 ]
               }
             }
@@ -729,6 +1163,65 @@
               "raw": "{\n  \"status\": \"in_transit\",\n  \"location\": \"Hyderabad\"\n}"
             },
             "description": "The only way a status changes. Optional `remarks` (required for delayed) and `eventTime` (ISO, not before the latest event, at most 5 minutes in the future)."
+          }
+        },
+        {
+          "name": "Get shipment - route progress",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('moved to the planned stop Hyderabad', () => pm.expect(pm.response.json().data.route.currentStop).to.equal(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/{{shipmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "{{shipmentId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Remove route (A-16)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/{{shipmentId}}/route",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "{{shipmentId}}",
+                "route"
+              ]
+            },
+            "description": "Admin/operator. 204 also when there was no plan; refused (409) once delivered."
           }
         },
         {
@@ -765,8 +1258,48 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"origin\": \"Chennai\"\n}"
+              "raw": "{\n  \"origin\": \"Chennai\",\n  \"version\": {{shipmentVersion}}\n}"
             }
+          }
+        },
+        {
+          "name": "Edit - old version (409 STALE_VERSION)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 409', () => pm.response.to.have.status(409));",
+                  "pm.test('error code is STALE_VERSION', () => pm.expect(pm.response.json().error.code).to.eql('STALE_VERSION'));",
+                  "pm.test('sends the latest shipment', () => pm.expect(pm.response.json().error.current.version).to.eql(Number(pm.collectionVariables.get('shipmentVersion'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/{{shipmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "{{shipmentId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"consignee\": \"Stale Edit Co\",\n  \"version\": 1\n}"
+            },
+            "description": "Two people edited at once: version 1 is out of date (the edit and the event above raised it), so nothing is saved (A-03)."
           }
         },
         {
@@ -843,7 +1376,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"status\": \"delivered\",\n  \"location\": \"Pune\"\n}"
+              "raw": "{\n  \"status\": \"delivered\",\n  \"location\": \"Pune\",\n  \"recipientName\": \"R. Kumar (reception)\"\n}"
             }
           }
         },
@@ -885,6 +1418,207 @@
               "raw": "{\n  \"status\": \"in_transit\",\n  \"location\": \"Pune\"\n}"
             },
             "description": "Delivered is final (F-07 transition matrix)."
+          }
+        },
+        {
+          "name": "Import CSV - no file (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('asks for a CSV file', () => pm.expect(pm.response.json().error.message).to.eql('Choose a CSV file to import'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/import?dryRun=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "import"
+              ],
+              "query": [
+                {
+                  "key": "dryRun",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "A-06. Imports with a real file are covered by backend/tests/shipmentImport.test.js (Postman needs a local file path for uploads)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Documents (E-04)",
+      "description": "Uploading a real file needs a file chosen in the form-data body (Postman cannot ship one portably): POST {{baseUrl}}/shipments/{{shipmentId}}/documents, key \"file\" of type File, a PDF/JPEG/PNG up to 5 MB. Then Download link with the new id, open the returned url in a browser within 5 minutes.",
+      "item": [
+        {
+          "name": "List documents",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('data is an array', () => pm.expect(pm.response.json().data).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/{{shipmentId}}/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "{{shipmentId}}",
+                "documents"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Upload - no file (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('field is file', () => pm.expect(pm.response.json().error.details[0].field).to.eql('file'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/{{shipmentId}}/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "{{shipmentId}}",
+                "documents"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Download link - unknown document (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/documents/999999999/download-url",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents",
+                "999999999",
+                "download-url"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Download file - bad signature (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/documents/1/file?expires=9999999999&signature=0000000000000000000000000000000000000000000000000000000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents",
+                "1",
+                "file"
+              ],
+              "query": [
+                {
+                  "key": "expires",
+                  "value": "9999999999"
+                },
+                {
+                  "key": "signature",
+                  "value": "0000000000000000000000000000000000000000000000000000000000000000"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Delete - unknown document (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/documents/999999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "documents",
+                "999999999"
+              ]
+            }
           }
         }
       ]
@@ -1126,6 +1860,802 @@
       ]
     },
     {
+      "name": "Audit log (A-02, admin)",
+      "item": [
+        {
+          "name": "Activity for the test shipment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const actions = pm.response.json().data.map((e) => e.action);",
+                  "pm.test('has the create and the events of this run', () => { pm.expect(actions).to.include('shipment.create'); pm.expect(actions).to.include('event.add'); });",
+                  "pm.test('no secrets', () => pm.expect(JSON.stringify(pm.response.json())).not.to.match(/password|hash|storageKey/i));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/audit-logs?entityType=shipment&entityId={{shipmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "audit-logs"
+              ],
+              "query": [
+                {
+                  "key": "entityType",
+                  "value": "shipment"
+                },
+                {
+                  "key": "entityId",
+                  "value": "{{shipmentId}}"
+                }
+              ]
+            },
+            "description": "Everything that happened to the shipment this run created, newest first."
+          }
+        },
+        {
+          "name": "Failed sign-ins",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('only failed sign-ins', () => pm.response.json().data.forEach((e) => pm.expect(e.action).to.eql('auth.login_failed')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/audit-logs?action=auth.login_failed&pageSize=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "audit-logs"
+              ],
+              "query": [
+                {
+                  "key": "action",
+                  "value": "auth.login_failed"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "Run after the wrong-password request in Auth; each entry has a reason, never the typed email or password."
+          }
+        },
+        {
+          "name": "Unknown action (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/audit-logs?action=shipment.delete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "audit-logs"
+              ],
+              "query": [
+                {
+                  "key": "action",
+                  "value": "shipment.delete"
+                }
+              ]
+            },
+            "description": "Only the known actions are accepted."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Public tracking (A-05, no sign-in)",
+      "item": [
+        {
+          "name": "Track by code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('only public fields', () => pm.expect(Object.keys(data).sort()).to.eql(['destination','events','expectedDeliveryDate','origin','places','shipmentNo','status']));",
+                  "pm.test('events have no remarks or names', () => data.events.forEach((e) => pm.expect(Object.keys(e).sort()).to.eql(['eventTime','location','status'])));",
+                  "pm.test('not cached, not indexed', () => { pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store'); pm.expect(pm.response.headers.get('X-Robots-Tag')).to.eql('noindex'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/public/track/{{trackingCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public",
+                "track",
+                "{{trackingCode}}"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "The code saved by \"Create shipment\". No token is sent."
+          }
+        },
+        {
+          "name": "Unknown code (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/public/track/0000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public",
+                "track",
+                "0000000000"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Unknown and malformed codes get the same plain 404."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Live updates (A-10)",
+      "item": [
+        {
+          "name": "Stream ticket",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('returns a ticket', () => pm.expect(pm.response.json().data.ticket).to.match(/^[A-Za-z0-9_-]{43}$/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/stream/ticket",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "stream",
+                "ticket"
+              ]
+            },
+            "description": "The stream itself (GET /stream?ticket=…) stays open, which Postman cannot test well: open it in a browser tab or with `curl -N` within 30 seconds."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Partner API keys (A-15)",
+      "description": "Admins create keys (signed in); a partner system then calls /api/partner with the X-API-Key header only. Run after the Shipments folder (uses {{shipmentId}}).",
+      "item": [
+        {
+          "name": "Create API key (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('key shown once, in the stk_ format', () => pm.expect(data.key).to.match(/^stk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/));",
+                  "pm.test('not cached', () => pm.expect(pm.response.headers.get('Cache-Control')).to.equal('no-store'));",
+                  "pm.collectionVariables.set('apiKey', data.key);",
+                  "pm.collectionVariables.set('apiKeyId', data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api-keys"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman carrier\",\n  \"scopes\": [\"shipments:read\"]\n}"
+            },
+            "description": "Admin only. The full key is in this answer only; store it like a password."
+          }
+        },
+        {
+          "name": "List API keys (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('never the key', () => pm.expect(pm.response.text()).not.to.include(pm.collectionVariables.get('apiKey')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api-keys",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api-keys"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Partner - list shipments",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('a page of shipments', () => pm.expect(pm.response.json().data).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/partner/shipments?pageSize=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "partner",
+                "shipments"
+              ],
+              "query": [
+                {
+                  "key": "pageSize",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "Needs the shipments:read scope. No Authorization header: the key is the credential."
+          }
+        },
+        {
+          "name": "Partner - get shipment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/partner/shipments/{{shipmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "partner",
+                "shipments",
+                "{{shipmentId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Partner - add event without the scope (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/partner/shipments/{{shipmentId}}/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "partner",
+                "shipments",
+                "{{shipmentId}}",
+                "events"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"in_transit\",\n  \"location\": \"Jaipur\"\n}"
+            },
+            "description": "This key only has shipments:read. A key with events:write posts events under the same rules as an operator."
+          }
+        },
+        {
+          "name": "Partner - no key (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/partner/shipments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "partner",
+                "shipments"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Revoke API key (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api-keys/{{apiKeyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api-keys",
+                "{{apiKeyId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Partner - revoked key (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/partner/shipments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "partner",
+                "shipments"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Webhooks (A-14, admin)",
+      "description": "Outbound webhooks with a transactional outbox. Run after Auth (admin token).",
+      "item": [
+        {
+          "name": "Add webhook endpoint (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('signing secret shown once', () => pm.expect(data.secret).to.match(/^whsec_[A-Za-z0-9_-]{43}$/));",
+                  "pm.test('not cached', () => pm.expect(pm.response.headers.get('Cache-Control')).to.equal('no-store'));",
+                  "pm.collectionVariables.set('webhookSecret', data.secret);",
+                  "pm.collectionVariables.set('webhookId', data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://hooks.partner.example/shiptrack\",\n  \"events\": [\n    \"shipment.created\",\n    \"event.added\"\n  ]\n}"
+            },
+            "description": "Admin only. The .example host never resolves, so deliveries to it fail at DNS and are retried: safe to try."
+          }
+        },
+        {
+          "name": "Add webhook to a private address → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('names the url field', () => pm.expect(pm.response.json().error.details[0].field).to.equal('url'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://169.254.169.254/latest/meta-data\",\n  \"events\": [\n    \"event.added\"\n  ]\n}"
+            },
+            "description": "SSRF protection: private, loopback and link-local addresses are refused."
+          }
+        },
+        {
+          "name": "List webhook endpoints (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('never the secret', () => pm.expect(pm.response.text()).not.to.include(pm.collectionVariables.get('webhookSecret')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Turn webhook endpoint off",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('is off', () => pm.expect(pm.response.json().data.isActive).to.equal(false));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/{{webhookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "{{webhookId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isActive\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "List webhook deliveries",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('paged', () => pm.expect(pm.response.json().meta).to.have.property('total'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/{{webhookId}}/deliveries",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "{{webhookId}}",
+                "deliveries"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Redeliver unknown delivery → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/deliveries/999999999/redeliver",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "deliveries",
+                "999999999",
+                "redeliver"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete webhook endpoint",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/{{webhookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "{{webhookId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete webhook endpoint again → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/{{webhookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "{{webhookId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "Permissions",
       "item": [
         {
@@ -1261,6 +2791,128 @@
                 }
               ]
             }
+          }
+        },
+        {
+          "name": "Viewer - export CSV (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/export.csv",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "export.csv"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer - upload document (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/{{shipmentId}}/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "{{shipmentId}}",
+                "documents"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer - import CSV (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/shipments/import?dryRun=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shipments",
+                "import"
+              ],
+              "query": [
+                {
+                  "key": "dryRun",
+                  "value": "true"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{viewerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "A-06. Imports with a real file are covered by backend/tests/shipmentImport.test.js (Postman needs a local file path for uploads)."
           }
         }
       ]

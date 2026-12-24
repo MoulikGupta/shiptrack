@@ -61,6 +61,8 @@ node scripts/status-counts.js path/to/other.csv
 
 Postman: import `docs/postman/shiptrack.postman_collection.json` (variable `baseUrl` defaults to `http://localhost:4000/api`).
 
+API docs: with the backend running (`npm run dev`), open http://localhost:4000/api/docs/ — Swagger UI for `docs/openapi.yaml`. Use **Authorize** with a token from `POST /auth/login`. Not served in production.
+
 ### Full stack (from Week 5)
 
 Prerequisites: Node LTS, Docker, Git
@@ -90,7 +92,7 @@ cd frontend && npm install && npm run dev
 | `PORT` | API port | `4000` |
 | `DATABASE_URL` | PostgreSQL connection string | `postgres://user:pass@db:5432/shiptrack` |
 | `JWT_SECRET` | Token signing secret | long random string |
-| `JWT_EXPIRES_IN` | Token lifetime | `8h` |
+| `JWT_EXPIRES_IN` | Access token lifetime (a refresh cookie renews it for 7 days) | `15m` |
 | `CORS_ORIGIN` | Allowed frontend origin | `http://localhost` |
 
 Never commit `.env`. The full list of variables is in `docs/ARCHITECTURE.md §8`.

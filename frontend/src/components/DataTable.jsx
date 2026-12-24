@@ -12,7 +12,17 @@ const SKELETON_ROWS = 5;
  *   getRowKey: (row) => any, isRowSelected?: (row) => boolean, onRowClick?: (row) => void,
  * }} props
  */
-export default function DataTable({ caption, columns, rows, loading, sort, onSort, getRowKey, isRowSelected, onRowClick }) {
+export default function DataTable({
+  caption,
+  columns,
+  rows,
+  loading,
+  sort,
+  onSort,
+  getRowKey,
+  isRowSelected,
+  onRowClick,
+}) {
   return (
     <div className="data-table">
       <table>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createShipment } from '../../api/shipments';
+import { KEY_REUSED_CODE, useIdempotencyKey } from '../../hooks/useIdempotencyKey';
 import Modal from '../../components/Modal';
 import { fieldErrorsFromApi } from '../../utils/formErrors';
 import ShipmentFields from './ShipmentFields';
@@ -18,6 +19,7 @@ export default function NewShipmentModal({ onClose, onCreated }) {
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [idempotencyKey, renewIdempotencyKey] = useIdempotencyKey();
 
   const handleChange = (event) => setValues((previous) => ({ ...previous, [event.target.name]: event.target.value }));
 
@@ -33,15 +35,27 @@ export default function NewShipmentModal({ onClose, onCreated }) {
 
     setSubmitting(true);
     try {
-      const { data } = await createShipment({
-        origin: values.origin,
-        destination: values.destination,
-        consignee: values.consignee.trim(),
-        weightKg: Number(values.weightKg),
-        expectedDeliveryDate: values.expectedDeliveryDate || undefined,
-      });
+      const { data } = await createShipment(
+        {
+          origin: values.origin,
+          destination: values.destination,
+          consignee: values.consignee.trim(),
+          weightKg: Number(values.weightKg),
+          expectedDeliveryDate: values.expectedDeliveryDate || undefined,
+        },
+        idempotencyKey,
+      );
       onCreated(data);
     } catch (error) {
+      if (error.code === KEY_REUSED_CODE) {
+        // An earlier try was saved but its answer was lost; the details have changed since.
+        renewIdempotencyKey();
+        setFormError(
+          'An earlier try may already have been saved. Check the shipments list, then save again if needed.',
+        );
+        setSubmitting(false);
+        return;
+      }
       const serverErrors = fieldErrorsFromApi(error);
       setFieldErrors(serverErrors);
       focusFirstInvalid(serverErrors, idFor);

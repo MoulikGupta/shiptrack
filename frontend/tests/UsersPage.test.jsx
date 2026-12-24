@@ -8,11 +8,37 @@ import { createUser, listUsers, updateUser } from '../src/api/users';
 import { ApiError } from '../src/api/client';
 import { validateNewUser } from '../src/features/users/userRules';
 
-const ADMIN = { id: 1, name: 'Moulik Admin', email: 'admin@shiptrack.local', role: 'admin', isActive: true, lastLoginAt: '2026-12-17T08:00:00.000Z', createdAt: '2026-12-01T00:00:00.000Z' };
-const NINA = { id: 7, name: 'Nina Rao', email: 'nina@shiptrack.local', role: 'operator', isActive: true, lastLoginAt: null, createdAt: '2026-12-10T00:00:00.000Z' };
-const OLD = { id: 8, name: 'Old Viewer', email: 'old@shiptrack.local', role: 'viewer', isActive: false, lastLoginAt: null, createdAt: '2026-12-10T00:00:00.000Z' };
+const ADMIN = {
+  id: 1,
+  name: 'Moulik Admin',
+  email: 'admin@shiptrack.local',
+  role: 'admin',
+  isActive: true,
+  lastLoginAt: '2026-12-17T08:00:00.000Z',
+  createdAt: '2026-12-01T00:00:00.000Z',
+};
+const NINA = {
+  id: 7,
+  name: 'Nina Rao',
+  email: 'nina@shiptrack.local',
+  role: 'operator',
+  isActive: true,
+  lastLoginAt: null,
+  createdAt: '2026-12-10T00:00:00.000Z',
+};
+const OLD = {
+  id: 8,
+  name: 'Old Viewer',
+  email: 'old@shiptrack.local',
+  role: 'viewer',
+  isActive: false,
+  lastLoginAt: null,
+  createdAt: '2026-12-10T00:00:00.000Z',
+};
 
-vi.mock('../src/auth/AuthContext', () => ({ useAuth: () => ({ user: { id: 1, name: 'Moulik Admin', role: 'admin' } }) }));
+vi.mock('../src/auth/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 1, name: 'Moulik Admin', role: 'admin' } }),
+}));
 vi.mock('../src/api/users', () => ({ listUsers: vi.fn(), createUser: vi.fn(), updateUser: vi.fn() }));
 
 function renderPage() {
@@ -28,7 +54,9 @@ function renderPage() {
 const rowFor = async (name) => (await screen.findByText(name, { selector: '.users__name' })).closest('tr');
 
 beforeEach(() => {
-  vi.mocked(listUsers).mockReset().mockResolvedValue({ data: [ADMIN, NINA, OLD] });
+  vi.mocked(listUsers)
+    .mockReset()
+    .mockResolvedValue({ data: [ADMIN, NINA, OLD] });
   vi.mocked(createUser).mockReset();
   vi.mocked(updateUser).mockReset();
 });
@@ -74,16 +102,22 @@ describe('UsersPage', () => {
   });
 
   it('shows the server message when a change is refused', async () => {
-    vi.mocked(updateUser).mockRejectedValue(new ApiError({ status: 409, code: 'CONFLICT', message: 'At least one active admin must remain' }));
+    vi.mocked(updateUser).mockRejectedValue(
+      new ApiError({ status: 409, code: 'CONFLICT', message: 'At least one active admin must remain' }),
+    );
     renderPage();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Deactivate Nina Rao' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not update Nina Rao: At least one active admin must remain');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not update Nina Rao: At least one active admin must remain',
+    );
   });
 
   it('shows one error with Retry when the list cannot load', async () => {
-    vi.mocked(listUsers).mockRejectedValueOnce(new ApiError({ status: 0, code: 'NETWORK_ERROR', message: 'Cannot reach the server.' }));
+    vi.mocked(listUsers).mockRejectedValueOnce(
+      new ApiError({ status: 0, code: 'NETWORK_ERROR', message: 'Cannot reach the server.' }),
+    );
     renderPage();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
@@ -107,7 +141,12 @@ describe('Create user', () => {
 
   it('creates a user once, even on a double click, then closes and refreshes', async () => {
     let finish;
-    vi.mocked(createUser).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    vi.mocked(createUser).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
     const dialog = await openDialog();
     await fill(dialog);
     await userEvent.selectOptions(within(dialog).getByLabelText('Role'), 'viewer');
@@ -115,7 +154,12 @@ describe('Create user', () => {
     const save = within(dialog).getByRole('button', { name: 'Create user' });
     await userEvent.dblClick(save);
     expect(createUser).toHaveBeenCalledTimes(1);
-    expect(createUser).toHaveBeenCalledWith({ name: 'Ravi Kumar', email: 'ravi@shiptrack.local', password: 'secret123', role: 'viewer' });
+    expect(createUser).toHaveBeenCalledWith({
+      name: 'Ravi Kumar',
+      email: 'ravi@shiptrack.local',
+      password: 'secret123',
+      role: 'viewer',
+    });
     finish({ data: { ...NINA, id: 9, name: 'Ravi Kumar' } });
 
     expect(await screen.findByText('User Ravi Kumar created')).toBeInTheDocument();
@@ -124,10 +168,14 @@ describe('Create user', () => {
   });
 
   it('shows a duplicate email under the email field', async () => {
-    vi.mocked(createUser).mockRejectedValue(new ApiError({
-      status: 409, code: 'CONFLICT', message: 'A user with this email already exists',
-      details: [{ field: 'email', message: 'A user with this email already exists' }],
-    }));
+    vi.mocked(createUser).mockRejectedValue(
+      new ApiError({
+        status: 409,
+        code: 'CONFLICT',
+        message: 'A user with this email already exists',
+        details: [{ field: 'email', message: 'A user with this email already exists' }],
+      }),
+    );
     const dialog = await openDialog();
     await fill(dialog);
 

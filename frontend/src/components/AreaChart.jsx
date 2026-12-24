@@ -9,6 +9,9 @@ const PAD = { top: 12, right: 24, bottom: 24, left: 36 };
 const PLOT_H = HEIGHT - PAD.top - PAD.bottom;
 // Below this width, label every third day instead of every second so labels never touch.
 const NARROW_WIDTH = 480;
+// At most this many date labels, so long series (52 weeks on Insights) do not overlap.
+const MAX_LABELS = 8;
+const MAX_LABELS_NARROW = 5;
 
 // Round the top of the y axis up to a "nice" number (4, 10, 20, 50 …) so gridlines are readable.
 function niceMax(value) {
@@ -33,13 +36,16 @@ export default function AreaChart({ data, title, unit, colorVar }) {
   // Follow the container's width (window resize, rotating a phone).
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return undefined; // e.g. the test environment
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(MIN_WIDTH, Math.round(entry.contentRect.width))));
+    const observer = new ResizeObserver(([entry]) =>
+      setWidth(Math.max(MIN_WIDTH, Math.round(entry.contentRect.width))),
+    );
     observer.observe(wrapperRef.current);
     return () => observer.disconnect();
   }, []);
 
   const plotWidth = width - PAD.left - PAD.right;
-  const labelEvery = width < NARROW_WIDTH ? 3 : 2;
+  const narrow = width < NARROW_WIDTH;
+  const labelEvery = Math.max(narrow ? 3 : 2, Math.ceil(data.length / (narrow ? MAX_LABELS_NARROW : MAX_LABELS)));
 
   const max = niceMax(Math.max(...data.map((d) => d.count)));
   const step = data.length > 1 ? plotWidth / (data.length - 1) : 0;
@@ -103,11 +109,7 @@ export default function AreaChart({ data, title, unit, colorVar }) {
         )}
       </svg>
       {point && (
-        <div
-          className="chart__tooltip"
-          style={{ left: `${(x(hovered) / width) * 100}%` }}
-          aria-hidden="true"
-        >
+        <div className="chart__tooltip" style={{ left: `${(x(hovered) / width) * 100}%` }} aria-hidden="true">
           <strong>{formatNumber(point.count)}</strong> {unit} · {formatShortDate(point.date)}
         </div>
       )}

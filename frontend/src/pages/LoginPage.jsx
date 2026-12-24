@@ -12,8 +12,9 @@ const EMAIL_MAX = 254;
 const PASSWORD_MAX = 128;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// Errors whose server message is safe and useful to show as-is (bad input, wrong credentials, rate limit).
-const SHOW_SERVER_MESSAGE = [0, 400, 401, 429];
+// Errors whose server message is safe and useful to show as-is (bad input, wrong credentials,
+// account locked for 15 minutes (A-11), rate limit).
+const SHOW_SERVER_MESSAGE = [0, 400, 401, 423, 429];
 const GENERIC_ERROR = 'Could not sign in right now. Please try again.';
 
 /** @returns {{ email?: string, password?: string }} one message per invalid field */
@@ -21,7 +22,8 @@ export function validateLogin({ email, password }) {
   const errors = {};
   const trimmedEmail = email.trim();
   if (!trimmedEmail) errors.email = 'Enter your email.';
-  else if (trimmedEmail.length > EMAIL_MAX || !EMAIL_PATTERN.test(trimmedEmail)) errors.email = 'Enter a valid email address.';
+  else if (trimmedEmail.length > EMAIL_MAX || !EMAIL_PATTERN.test(trimmedEmail))
+    errors.email = 'Enter a valid email address.';
   // Password is NOT trimmed: spaces can be part of it.
   if (!password) errors.password = 'Enter your password.';
   else if (password.length > PASSWORD_MAX) errors.password = `Password must be at most ${PASSWORD_MAX} characters.`;

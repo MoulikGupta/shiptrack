@@ -4,11 +4,13 @@ import { getDashboardSummary } from '../../api/dashboard';
 import { useAuth } from '../../auth/AuthContext';
 import { canManageShipments } from '../../auth/roles';
 import { useApi } from '../../hooks/useApi';
+import { useLiveReload } from '../../live/LiveUpdatesContext';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useToast } from '../../toast/ToastContext';
 import AreaChart from '../../components/AreaChart';
 import ErrorState from '../../components/ErrorState';
 import HorizontalBars from '../../components/HorizontalBars';
+import Panel from '../../components/Panel';
 import Skeleton from '../../components/Skeleton';
 import StackedStatusBar from '../../components/StackedStatusBar';
 import StatusBadge from '../../components/StatusBadge';
@@ -31,23 +33,17 @@ function toApiKey(status) {
   return status.replace(/_([a-z])/g, (_match, letter) => letter.toUpperCase());
 }
 
-const todayLabel = () => new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
-
-function Panel({ title, action, children }) {
-  return (
-    <section className="card panel">
-      <div className="panel__header">
-        <h2 className="panel__title">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
+const todayLabel = () =>
+  new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(
+    new Date(),
   );
-}
 
 function NeedsAttention({ items, total }) {
   return (
-    <Panel title="Needs attention" action={total > 0 && <Link to="/shipments?status=delayed">View all {formatNumber(total)}</Link>}>
+    <Panel
+      title="Needs attention"
+      action={total > 0 && <Link to="/shipments?status=delayed">View all {formatNumber(total)}</Link>}
+    >
       {items.length === 0 ? (
         <p className="muted">Nothing is delayed right now.</p>
       ) : (
@@ -106,6 +102,7 @@ function DashboardSkeleton() {
 export default function DashboardPage() {
   usePageTitle('Dashboard');
   const { data, error, reload } = useApi(getDashboardSummary);
+  useLiveReload(reload); // A-10: counts follow other people's changes
   const { user } = useAuth();
   const showToast = useToast();
   const navigate = useNavigate();
@@ -158,7 +155,12 @@ export default function DashboardPage() {
       <div className="dashboard-grid dashboard-grid--3">
         <Panel title="Deliveries, last 14 days">
           {hasDeliveries ? (
-            <AreaChart data={deliveriesPerDay} title="Deliveries, last 14 days" unit="deliveries" colorVar="--status-delivered" />
+            <AreaChart
+              data={deliveriesPerDay}
+              title="Deliveries, last 14 days"
+              unit="deliveries"
+              colorVar="--status-delivered"
+            />
           ) : (
             <p className="muted">No deliveries yet.</p>
           )}

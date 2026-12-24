@@ -22,7 +22,7 @@ export default [
     },
   },
   {
-    files: ['tests/**/*.{js,jsx}', 'vite.config.js'],
+    files: ['tests/**/*.{js,jsx}', 'vite.config.js', 'playwright.config.js', 'e2e/**/*.js'],
     languageOptions: { globals: { ...globals.node, ...globals.vitest } },
   },
 ];

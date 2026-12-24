@@ -27,9 +27,54 @@ function createLoginLimiter() {
     },
     // Same error shape as everything else (ARCHITECTURE.md §6.1).
     handler: (req, res, next) => {
-      next(new AppError(429, 'RATE_LIMITED', `Too many sign-in attempts. Try again in ${LOGIN_WINDOW_MINUTES} minutes.`));
+      next(
+        new AppError(429, 'RATE_LIMITED', `Too many sign-in attempts. Try again in ${LOGIN_WINDOW_MINUTES} minutes.`),
+      );
     },
   });
 }
 
-module.exports = { createLoginLimiter, LOGIN_MAX_ATTEMPTS };
+// Public tracking page (A-05): 30 lookups per minute per IP is plenty for a person and makes
+// guessing codes (≈10^15 of them) hopeless.
+const TRACK_WINDOW_MS = MS_PER_MINUTE;
+const TRACK_MAX_REQUESTS = 30;
+
+function createPublicTrackLimiter() {
+  return rateLimit({
+    windowMs: TRACK_WINDOW_MS,
+    limit: TRACK_MAX_REQUESTS,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(req.ip),
+    handler: (req, res, next) => {
+      next(new AppError(429, 'RATE_LIMITED', 'Too many tracking requests. Try again in a minute.'));
+    },
+  });
+}
+
+// Partner API (A-15): 60 requests per minute per key, so one partner's runaway script cannot crowd out
+// the others or the people using the app. Runs after the key check, so req.apiKey is set.
+const PARTNER_WINDOW_MS = MS_PER_MINUTE;
+const PARTNER_MAX_REQUESTS = 60;
+
+function createPartnerLimiter() {
+  return rateLimit({
+    windowMs: PARTNER_WINDOW_MS,
+    limit: PARTNER_MAX_REQUESTS,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => `api-key:${req.apiKey.id}`,
+    handler: (req, res, next) => {
+      next(new AppError(429, 'RATE_LIMITED', 'Too many requests for this API key. Try again in a minute.'));
+    },
+  });
+}
+
+module.exports = {
+  createLoginLimiter,
+  LOGIN_MAX_ATTEMPTS,
+  createPublicTrackLimiter,
+  TRACK_MAX_REQUESTS,
+  createPartnerLimiter,
+  PARTNER_MAX_REQUESTS,
+};

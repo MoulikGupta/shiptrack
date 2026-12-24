@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { getDashboardMap } from '../../api/dashboard';
+import { useLiveReload } from '../../live/LiveUpdatesContext';
 import ErrorState from '../../components/ErrorState';
 import IndiaMap from '../../components/IndiaMap';
 import Skeleton from '../../components/Skeleton';
@@ -31,6 +32,7 @@ function toRoute(shipment) {
  */
 export default function NetworkMapPanel({ overlay }) {
   const { data, error, reload } = useApi(getDashboardMap);
+  useLiveReload(reload); // A-10
   const { hubs, error: hubsError, reload: reloadHubs } = useHubs();
   const navigate = useNavigate();
   const shipments = data?.data;

@@ -83,6 +83,13 @@ textarea {
   background: var(--color-hover);
 }
 
+/* A link that looks like a button (e.g. "Import CSV", "Back to shipments"). */
+a.button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 .button--primary {
   border-color: var(--color-accent);
   background: var(--color-accent);
@@ -92,6 +99,12 @@ textarea {
 .button--primary:hover {
   background: var(--color-accent);
   filter: brightness(1.05);
+}
+
+/* Outline only: --color-danger has checked AA text contrast on the surface in both themes. */
+.button--danger {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
 }
 
 .muted {
@@ -126,6 +139,12 @@ textarea {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 18px;
+}
+
+.page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .page__header .page__title {

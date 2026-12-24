@@ -16,9 +16,17 @@ let operator;
 async function shipmentWith(steps, { origin = 'Delhi', destination = 'Mumbai' } = {}) {
   const now = Date.now();
   const events = steps.map(([status, location, remarks, daysAgo]) => ({
-    status, location, remarks, eventTime: new Date(now - daysAgo * DAY_MS),
+    status,
+    location,
+    remarks,
+    eventTime: new Date(now - daysAgo * DAY_MS),
   }));
-  return insertShipmentWithEvents(pool, { origin, destination, consignee: 'Dash Co', weightKg: 1 }, events, operator.user.id);
+  return insertShipmentWithEvents(
+    pool,
+    { origin, destination, consignee: 'Dash Co', weightKg: 1 },
+    events,
+    operator.user.id,
+  );
 }
 
 beforeAll(async () => {
@@ -28,11 +36,29 @@ beforeAll(async () => {
   viewer = await createTestUser('viewer');
 
   await shipmentWith([['created', 'Delhi', null, 0.1]]);
-  await shipmentWith([['created', 'Delhi', null, 3], ['in_transit', 'Jaipur', null, 2]]);
-  await shipmentWith([['created', 'Pune', null, 3], ['in_transit', 'Jaipur', null, 2.5], ['delayed', 'Jaipur', 'Road closed', 2]], { origin: 'Pune' });
+  await shipmentWith([
+    ['created', 'Delhi', null, 3],
+    ['in_transit', 'Jaipur', null, 2],
+  ]);
+  await shipmentWith(
+    [
+      ['created', 'Pune', null, 3],
+      ['in_transit', 'Jaipur', null, 2.5],
+      ['delayed', 'Jaipur', 'Road closed', 2],
+    ],
+    { origin: 'Pune' },
+  );
   // Delivered 1 day ago and 20 days ago (outside the 14-day chart).
-  await shipmentWith([['created', 'Delhi', null, 5], ['in_transit', 'Delhi', null, 4], ['delivered', 'Mumbai', null, 1]]);
-  await shipmentWith([['created', 'Delhi', null, 25], ['in_transit', 'Delhi', null, 24], ['delivered', 'Mumbai', null, 20]]);
+  await shipmentWith([
+    ['created', 'Delhi', null, 5],
+    ['in_transit', 'Delhi', null, 4],
+    ['delivered', 'Mumbai', null, 1],
+  ]);
+  await shipmentWith([
+    ['created', 'Delhi', null, 25],
+    ['in_transit', 'Delhi', null, 24],
+    ['delivered', 'Mumbai', null, 20],
+  ]);
 });
 
 afterAll(async () => {
@@ -48,7 +74,14 @@ describe('GET /api/dashboard/summary', () => {
     const res = await getSummary();
 
     expect(res.status).toBe(200);
-    expect(res.body.data.totals).toEqual({ total: 5, created: 1, inTransit: 1, outForDelivery: 0, delivered: 2, delayed: 1 });
+    expect(res.body.data.totals).toEqual({
+      total: 5,
+      created: 1,
+      inTransit: 1,
+      outForDelivery: 0,
+      delivered: 2,
+      delayed: 1,
+    });
   });
 
   it('gives 14 zero-filled days of deliveries, oldest first, ending today', async () => {
@@ -65,7 +98,13 @@ describe('GET /api/dashboard/summary', () => {
     const { needsAttention } = (await getSummary()).body.data;
 
     expect(needsAttention).toEqual([
-      { id: expect.any(Number), shipmentNo: expect.stringMatching(/^SHP-/), origin: 'Pune', destination: 'Mumbai', remarks: 'Road closed' },
+      {
+        id: expect.any(Number),
+        shipmentNo: expect.stringMatching(/^SHP-/),
+        origin: 'Pune',
+        destination: 'Mumbai',
+        remarks: 'Road closed',
+      },
     ]);
   });
 
@@ -95,8 +134,12 @@ describe('GET /api/dashboard/summary', () => {
     expect(res.body.data.map((s) => s.status).sort()).toEqual(['created', 'delayed', 'in_transit']);
     expect(res.body.data[0].status).toBe('created'); // its only event is 2 hours old; the others are days old
     expect(res.body.data).toContainEqual({
-      id: expect.any(Number), shipmentNo: expect.stringMatching(/^SHP-/), origin: 'Pune', destination: 'Mumbai',
-      status: 'delayed', currentLocation: 'Jaipur',
+      id: expect.any(Number),
+      shipmentNo: expect.stringMatching(/^SHP-/),
+      origin: 'Pune',
+      destination: 'Mumbai',
+      status: 'delayed',
+      currentLocation: 'Jaipur',
     });
   });
 

@@ -5,7 +5,9 @@ import { formatDateTime } from '../utils/format';
  * Shipment history (IMPLEMENTATION.md F-05), styled like the mockup: a dot on a vertical line,
  * "Status, Location" in the first line and "time, remarks" under it.
  * Renders events in the order given: the API already sorts them newest first (event_time desc, id desc).
- * @param {{ events: {id, status, location, remarks, eventTime}[] }} props
+ * A delivered event can name who received it (A-12); the public tracking page never gets that field.
+ * An event posted by a partner's API key says so (A-15).
+ * @param {{ events: {id, status, location, remarks, recipientName?, eventTime, apiKey?}[] }} props
  */
 export default function Timeline({ events }) {
   return (
@@ -23,6 +25,8 @@ export default function Timeline({ events }) {
                 {formatDateTime(event.eventTime)}
               </time>
               {event.remarks && `, ${event.remarks}`}
+              {event.recipientName && `, received by ${event.recipientName}`}
+              {event.apiKey && `, via API key ${event.apiKey.name}`}
             </p>
           </li>
         );

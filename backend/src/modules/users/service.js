@@ -5,20 +5,41 @@ const AppError = require('../../utils/AppError');
 const { withTransaction } = require('../../db/transaction');
 const { ROLES } = require('./roles');
 const repository = require('./repository');
+const audit = require('../audit/service');
+const { AUDIT_ACTIONS, ENTITY_TYPES } = require('../audit/actions');
 
 function listUsers() {
   return repository.listUsers();
 }
 
-async function createUser({ name, email, password, role }) {
+/** @param context audit facts from audit.contextFrom(req) (A-02) */
+async function createUser({ name, email, password, role }, context) {
   const passwordHash = await bcrypt.hash(password, config.bcryptCost);
-  const user = await repository.insertUser({ name, email, passwordHash, role });
-  if (!user) {
-    throw new AppError(409, 'CONFLICT', 'A user with this email already exists', [
-      { field: 'email', message: 'A user with this email already exists' },
-    ]);
+  return withTransaction(async (client) => {
+    const user = await repository.insertUser({ name, email, passwordHash, role }, client);
+    if (!user) {
+      throw new AppError(409, 'CONFLICT', 'A user with this email already exists', [
+        { field: 'email', message: 'A user with this email already exists' },
+      ]);
+    }
+    // The returned user has no password or hash; record() would drop them anyway.
+    await audit.record(client, context, {
+      action: AUDIT_ACTIONS.USER_CREATE,
+      entityType: ENTITY_TYPES.USER,
+      entityId: user.id,
+      after: user,
+    });
+    return user;
+  });
+}
+
+// One entry per request, named after its most important change.
+function updateAction(before, after) {
+  if (before.isActive !== after.isActive) {
+    return after.isActive ? AUDIT_ACTIONS.USER_REACTIVATE : AUDIT_ACTIONS.USER_DEACTIVATE;
   }
-  return user;
+  if (before.role !== after.role) return AUDIT_ACTIONS.USER_ROLE_CHANGE;
+  return AUDIT_ACTIONS.USER_UPDATE;
 }
 
 /**
@@ -27,8 +48,9 @@ async function createUser({ name, email, password, role }) {
  * @param {number} id user to change
  * @param {{ name?: string, role?: string, isActive?: boolean }} changes
  * @param {{ id: number }} actor the signed-in admin
+ * @param context audit facts from audit.contextFrom(req) (A-02)
  */
-async function updateUser(id, changes, actor) {
+async function updateUser(id, changes, actor, context) {
   if (id === actor.id && ('role' in changes || 'isActive' in changes)) {
     const field = 'role' in changes ? 'role' : 'isActive';
     throw new AppError(409, 'CONFLICT', 'You cannot change your own role or deactivate yourself', [
@@ -55,7 +77,16 @@ async function updateUser(id, changes, actor) {
       throw new AppError(409, 'CONFLICT', 'At least one active admin must remain');
     }
 
-    return repository.updateUserFields(client, id, changes);
+    const updated = await repository.updateUserFields(client, id, changes);
+    const { before, after } = audit.changedFields(user, updated);
+    await audit.record(client, context, {
+      action: updateAction(user, updated),
+      entityType: ENTITY_TYPES.USER,
+      entityId: id,
+      before,
+      after,
+    });
+    return updated;
   });
 }
 

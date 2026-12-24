@@ -1,0 +1,28 @@
+# Dependabot (T5.6, IMPLEMENTATION.md §10 item 12): opens a weekly PR when a dependency has a
+# newer version. Every such PR still goes through CI and review like any other PR.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /backend
+    schedule:
+      interval: weekly
+    # Keep the PR list small: one grouped PR for minor/patch updates, majors one by one.
+    groups:
+      backend-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      frontend-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  # Keeps the action versions in ci.yml (checkout, setup-node, upload-artifact) current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

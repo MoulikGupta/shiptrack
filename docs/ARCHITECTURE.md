@@ -12,11 +12,14 @@ Companion to `IMPLEMENTATION.md`. Labels `[ORIGINAL]`, `[ENHANCEMENT]`, `[RECOMM
 | Frontend | React + Vite, React Router, plain CSS with tokens, Vitest + React Testing Library | ORIGINAL + RECOMMENDATION |
 | Backend | Express, `pg`, `node-pg-migrate`, Zod, `jsonwebtoken`, `bcryptjs`, `helmet`, `express-rate-limit`, `pino` + `pino-http`, `dotenv` | ORIGINAL + RECOMMENDATION |
 | Database | PostgreSQL 16 — local for development/tests; **Supabase-hosted in production (D-18)**, used as a plain database | ORIGINAL (PostgreSQL) |
-| Testing | Jest + Supertest (backend) | ORIGINAL |
+| Testing | Jest + Supertest (backend); Playwright `@playwright/test` (browser tests, dev only, pinned 1.66.1; approved by owner 2026-12-21, A-07) | ORIGINAL + owner approval |
+| Code style (dev only) | ESLint, Prettier (approved by owner 2026-12-21, T5.2) | ORIGINAL (Plan W6) + owner approval |
+| API docs (dev only) | `swagger-ui-express` 5.0.1 (devDependency, loaded only outside production; serves `docs/openapi.yaml` at `/api/docs`) — approved by owner 2026-12-21, A-01. CI lints the contract with `npx @redocly/cli@2.98.0` (not a project dependency) | ADVANCED A-01 + owner approval |
 | Containers | Docker (multi-stage, non-root), docker-compose | ORIGINAL |
 | Proxy | Nginx | ORIGINAL |
 | CI/CD | GitHub Actions, GHCR (or Docker Hub) | ORIGINAL |
 | Cloud | AWS: EC2, S3, IAM, CloudWatch, SSM (database on Supabase instead of RDS, D-18) | ORIGINAL (RDS replaced by owner decision D-18) |
+| Metrics | `prom-client` 15.1.3 (`GET /metrics`, Prometheus text format) — approved by owner 2026-12-21, A-08. Load tests use k6 (a separate program on the tester's machine, not a project dependency) | ADVANCED A-08 + owner approval |
 | Phase-gated extras | `multer` + `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner` (E-04) | RECOMMENDATION |
 
 **Approved dependency list = the table above.** Anything else needs owner approval. Pin exact versions via `package-lock.json`; use `npm ci` in CI/Docker.
@@ -125,7 +128,7 @@ One Zod schema file per module: `{ body, query, params }`; `validate(schema)` re
 
 ## 5. Database design
 
-PostgreSQL 16. Migrations are ordered files in `backend/migrations/` (`NNN_description`), each with an `up` and a `down`. Never edit an applied migration — add a new one. Naming: tables plural snake_case; PK `id`; FKs `<entity>_id` / `created_by`; timestamps `timestamptz`.
+PostgreSQL 16 locally; the Supabase production project runs PostgreSQL 17 (2026-12-21, migrations unchanged). Migrations are ordered files in `backend/migrations/` (`NNN_description`), each with an `up` and a `down`. Never edit an applied migration — add a new one. Naming: tables plural snake_case; PK `id`; FKs `<entity>_id` / `created_by`; timestamps `timestamptz`.
 
 ### 5.1 Entity relationships
 ```
@@ -134,6 +137,10 @@ users 1 ───< shipment_events (created_by)
 shipments 1 ───< shipment_events (shipment_id)
 shipments 1 ───< shipment_documents (shipment_id)      -- E-04
 users 1 ───< shipment_documents (uploaded_by)          -- E-04
+shipments 1 ───< shipment_stops (shipment_id)          -- A-16 planned route
+users 1 ───< api_keys (created_by)                     -- A-15 partner keys
+api_keys 1 ───< shipment_events / audit_logs (api_key_id, nullable) -- A-15 "via which key"
+users 1 ───< webhook_endpoints 1 ───< outbox 1 ───< webhook_deliveries   -- A-14 webhooks
 hubs: referenced by NAME (text) from shipments.origin/destination/current_location and events.location
 ```
 `[RECOMMENDATION D-11]` Hub names are stored as text (matches the Brief's columns) and validated against `hubs` in the service layer. Trade-off: simpler SQL and Brief-compatible, no FK integrity — acceptable because hubs are seed-only and never renamed. A rename requires a data migration.
@@ -205,7 +212,12 @@ CREATE INDEX shipment_events_shipment_time_idx ON shipment_events (shipment_id, 
 CREATE INDEX shipment_events_delivered_time_idx ON shipment_events (event_time) WHERE status = 'delivered'; -- dashboard chart
 CREATE INDEX shipment_events_recent_idx ON shipment_events (event_time DESC);                              -- recent activity
 
--- 005_shipment_documents   [E-04, Week 7]
+-- 005_lock_down_api_roles   [D-18 Supabase, 2026-12-21]
+-- RLS on every table (no policies: only the owner, i.e. the app, sees rows) and, where the roles
+-- exist (Supabase only), REVOKE ALL on tables/sequences + default privileges from anon, authenticated.
+-- Down disables RLS only; the API roles' rights are not restored. New tables need ENABLE ROW LEVEL SECURITY.
+
+-- 006_shipment_documents   [E-04, Week 7]   (was planned as 005)
 CREATE TABLE shipment_documents (
   id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   shipment_id   BIGINT NOT NULL REFERENCES shipments(id) ON DELETE CASCADE,
@@ -217,6 +229,132 @@ CREATE TABLE shipment_documents (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX shipment_documents_shipment_idx ON shipment_documents (shipment_id);
+
+-- 007_shipment_version   [ADVANCED_TRACK A-03, 2026-12-21]
+ALTER TABLE shipments ADD COLUMN version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0);
+-- +1 on every PUT and every added event; PUT must send the version it started from.
+
+-- 008_idempotency_keys   [ADVANCED_TRACK A-04, 2026-12-21]
+CREATE TABLE idempotency_keys (
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, key VARCHAR(80) NOT NULL,
+  method_path VARCHAR(200) NOT NULL, request_hash CHAR(64) NOT NULL,      -- SHA-256 of the validated body
+  response_status SMALLINT NOT NULL, response_body JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, key));
+CREATE INDEX idempotency_keys_created_idx ON idempotency_keys (created_at);  -- clean-up of keys older than 24 h
+ALTER TABLE idempotency_keys ENABLE ROW LEVEL SECURITY;
+
+-- 009_audit_logs   [ADVANCED_TRACK A-02, 2026-12-21]   as the A-02 sketch, plus:
+--   actor_id ... ON DELETE SET NULL (tests delete users), index audit_created_idx (created_at DESC), RLS on.
+-- Append-only: code only INSERTs (audit/service.record, inside the change's transaction) and SELECTs.
+
+-- 010_tracking_code   [ADVANCED_TRACK A-05, 2026-12-21]
+-- new_tracking_code(): 10 Crockford-base32 chars (no I L O U) from gen_random_uuid() bytes (cryptographic);
+-- EXECUTE revoked from PUBLIC.
+ALTER TABLE shipments ADD COLUMN tracking_code CHAR(10) NOT NULL DEFAULT new_tracking_code()
+  CONSTRAINT shipments_tracking_code_key UNIQUE;   -- volatile default: existing rows got their own codes
+-- Differs from the A-05 sketch (crypto.randomBytes in Node): generated in the database so seeds and every
+-- insert path get one; same strength. A collision (1 in ~10^15 per pair) would fail that insert (500).
+
+-- 011_lock_down_api_functions   [D-18, 2026-12-21]
+-- Like 005 for functions: where anon/authenticated exist (Supabase), REVOKE ALL ON ALL FUNCTIONS + default
+-- privileges. Found when 010 was applied: Supabase grants those roles EXECUTE directly. Down: no-op.
+-- Differs from the A-04 sketch: response columns NOT NULL (placeholder until the answer is written in the
+-- same transaction, so no one sees it half-written); ON DELETE CASCADE with the user; an index for clean-up.
+
+-- 012_proof_of_delivery   [ADVANCED_TRACK A-12, 2026-12-21]
+ALTER TABLE shipment_events ADD COLUMN recipient_name VARCHAR(120),
+  ADD CONSTRAINT shipment_events_recipient_only_delivered CHECK (recipient_name IS NULL OR status = 'delivered');
+ALTER TABLE shipment_documents ADD COLUMN kind TEXT NOT NULL DEFAULT 'general'
+  CONSTRAINT shipment_documents_kind_check CHECK (kind IN ('general', 'pod'));
+-- The API requires recipient_name on new delivered events; delivered events from before 012 (and seed data) keep NULL.
+
+-- 013_session_hardening   [ADVANCED_TRACK A-11, 2026-12-21]
+ALTER TABLE users ADD COLUMN failed_logins INTEGER NOT NULL DEFAULT 0 CHECK (failed_logins >= 0),
+                  ADD COLUMN locked_until TIMESTAMPTZ;
+CREATE TABLE refresh_tokens (
+  id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id      BIGINT      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash   CHAR(64)    NOT NULL UNIQUE,          -- SHA-256 hex; the token itself is never stored
+  expires_at   TIMESTAMPTZ NOT NULL,                  -- 7 days after it was issued
+  revoked_at   TIMESTAMPTZ,                           -- used (rotated), signed out, or chain revoked
+  replaced_by  BIGINT      REFERENCES refresh_tokens(id) ON DELETE SET NULL,  -- the token issued in its place
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX refresh_tokens_user_idx ON refresh_tokens (user_id);
+ALTER TABLE refresh_tokens ENABLE ROW LEVEL SECURITY;
+-- The "family" of the spec is the replaced_by chain: a recursive CTE from a reused token revokes what follows it.
+
+-- 014_planned_routes   [ADVANCED_TRACK A-16, 2026-12-21]
+CREATE TABLE shipment_stops (
+  id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  shipment_id     BIGINT      NOT NULL REFERENCES shipments(id) ON DELETE CASCADE,
+  seq             SMALLINT    NOT NULL CHECK (seq >= 1),   -- 1 = origin, last = destination (API rule)
+  hub             VARCHAR(80) NOT NULL,                     -- hub name, like origin/destination (D-11)
+  planned_arrival TIMESTAMPTZ NOT NULL,
+  UNIQUE (shipment_id, seq)
+);
+ALTER TABLE shipment_stops ENABLE ROW LEVEL SECURITY;
+-- Progress, predicted arrival and "at risk" are calculated on read from stops + events, never stored.
+
+-- 016_webhooks   [ADVANCED_TRACK A-14, 2026-12-21] (RLS enabled on all three, like 005)
+CREATE TABLE webhook_endpoints (
+  id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  url         VARCHAR(500) NOT NULL CHECK (url LIKE 'https://%'),
+  -- Kept readable: it signs every delivery (HMAC). Shown to the admin once, when created.
+  secret      VARCHAR(100) NOT NULL,
+  events      TEXT[]       NOT NULL CHECK (cardinality(events) > 0),
+  is_active   BOOLEAN      NOT NULL DEFAULT TRUE,
+  created_by  BIGINT       NOT NULL REFERENCES users(id),
+  created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- One row per (event, endpoint): each endpoint succeeds, retries and gives up on its own.
+-- The row id is the delivery id the receiver sees (X-ShipTrack-Delivery-Id), the same on every retry.
+CREATE TABLE outbox (
+  id               BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  endpoint_id      BIGINT      NOT NULL REFERENCES webhook_endpoints(id) ON DELETE CASCADE,
+  event_type       VARCHAR(50) NOT NULL,
+  payload          JSONB       NOT NULL,
+  status           TEXT        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'dead')),
+  attempts         INTEGER     NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  next_attempt_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_error       TEXT,
+  delivered_at     TIMESTAMPTZ,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- The worker's query: due pending rows, oldest first.
+CREATE INDEX outbox_due_idx ON outbox (next_attempt_at) WHERE status = 'pending';
+-- The admin's deliveries list per endpoint, newest first.
+CREATE INDEX outbox_endpoint_idx ON outbox (endpoint_id, created_at DESC);
+
+-- Every HTTP attempt, for the admin to see what the receiver answered.
+CREATE TABLE webhook_deliveries (
+  id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  outbox_id    BIGINT      NOT NULL REFERENCES outbox(id) ON DELETE CASCADE,
+  attempt      INTEGER     NOT NULL CHECK (attempt >= 1),
+  status_code  INTEGER,                -- null when no HTTP answer (timeout, refused address, TLS error)
+  error        TEXT,                   -- null on success
+  duration_ms  INTEGER     NOT NULL CHECK (duration_ms >= 0),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX webhook_deliveries_outbox_idx ON webhook_deliveries (outbox_id);
+-- An outbox row is written by realtime/publisher.js in the transaction of the change (transactional outbox).
+
+-- 015_api_keys   [ADVANCED_TRACK A-15, 2026-12-21]
+CREATE TABLE api_keys (
+  id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name         VARCHAR(80) NOT NULL,
+  prefix       CHAR(8)     NOT NULL UNIQUE,     -- visible part of stk_<prefix>_<secret>
+  key_hash     CHAR(64)    NOT NULL UNIQUE,     -- SHA-256 hex of the whole key; the key is never stored
+  scopes       TEXT[]      NOT NULL CHECK (cardinality(scopes) > 0 AND scopes <@ ARRAY['shipments:read','events:write']::TEXT[]),
+  created_by   BIGINT      NOT NULL REFERENCES users(id),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at TIMESTAMPTZ,                      -- written at most once a minute
+  revoked_at   TIMESTAMPTZ                       -- revoked, never deleted
+);
+ALTER TABLE api_keys ENABLE ROW LEVEL SECURITY;
+ALTER TABLE shipment_events ADD COLUMN api_key_id BIGINT REFERENCES api_keys(id) ON DELETE SET NULL;
+ALTER TABLE audit_logs ADD COLUMN api_key_id BIGINT REFERENCES api_keys(id) ON DELETE SET NULL;
 ```
 
 Invariants (enforced in the service layer, tested):
@@ -247,14 +385,17 @@ Target: `GET /api/shipments` (default filters) < 500 ms with 10,000 shipments. P
              "details": [ { "field": "weightKg", "message": "Weight must be a positive number" } ],
              "requestId": "b6c1…" } }
 ```
+`409 STALE_VERSION` also carries `"current": <Shipment>`, the latest saved version (A-03).
 | HTTP | `code` |
 |---|---|
 | 400 | `VALIDATION_ERROR` |
 | 401 | `UNAUTHENTICATED` |
 | 403 | `FORBIDDEN` |
 | 404 | `NOT_FOUND` |
-| 409 | `CONFLICT`, `INVALID_STATUS_TRANSITION`, `LOCKED_FIELD` |
-| 413 | `PAYLOAD_TOO_LARGE` (JSON body over 100 kb) |
+| 409 | `CONFLICT`, `INVALID_STATUS_TRANSITION`, `LOCKED_FIELD`, `STALE_VERSION` |
+| 422 | `IDEMPOTENCY_KEY_REUSED` (A-04) |
+| 423 | `ACCOUNT_LOCKED` (A-11: 5 failed sign-ins in a row, 15 minutes) |
+| 413 | `PAYLOAD_TOO_LARGE` (JSON body over 100 kb, or an uploaded document over 5 MB) |
 | 429 | `RATE_LIMITED` |
 | 500 | `INTERNAL_ERROR` |
 | 503 | `SERVICE_UNAVAILABLE` |
@@ -264,23 +405,49 @@ Target: `GET /api/shipments` (default filters) < 500 ms with 10,000 shipments. P
 | Method & path | Purpose | Access | Source | Week |
 |---|---|---|---|---|
 | `GET /api/health` | Liveness + DB check | Public | ORIGINAL | 1/5 |
+| `GET /api/docs/` | Swagger UI for `docs/openapi.yaml` (+ `GET /api/docs/openapi.yaml`, the file itself). Not mounted when `NODE_ENV=production` | Public (dev/test only) | ADVANCED A-01 | — |
+| `GET /metrics` | Prometheus metrics: `http_request_duration_seconds{method,route,status}` (route pattern, `unmatched` for 404s; live streams excluded), `http_requests_in_flight`, `db_pool_connections{state}`, `live_streams_open`, `shipments_created_total{source=single\|import}`, `events_added_total{status}` (counted after commit, not for idempotent replays), default `process_*`/`nodejs_*`. Outside `/api`, so Nginx never proxies it; answers only when the **socket** address is loopback or private (10/8, 172.16/12, 192.168/16, fc00::/7), otherwise the normal 404. Not in the OpenAPI contract (not part of the `/api` surface) | Internal (localhost / compose network) | ADVANCED A-08 | — |
 | `POST /api/auth/login` | Return JWT | Public | ORIGINAL | 4 |
+| `POST /api/auth/refresh` | Swap the refresh cookie for a new access token + cookie (rotation; reuse revokes the chain) | Public (cookie) | ADVANCED A-11 | — |
+| `POST /api/auth/logout` | Revoke the refresh token, clear the cookie → 204 | Public (cookie) | ADVANCED A-11 | — |
+| `POST /api/auth/change-password` | `{ currentPassword, newPassword }` → 204; other sessions signed out | All | ADVANCED A-11 | — |
 | `GET /api/auth/me` | Current user | All | ENH (G-3) | 4 |
 | `GET /api/users` | List users | Admin | ENH (G-2) | 4 |
 | `POST /api/users` | Create user | Admin | ORIGINAL | 4 |
 | `PATCH /api/users/:id` | Change role/active/name | Admin | ENH | 4 |
+| `POST /api/shipments/import?dryRun=true\|false` | CSV bulk import (multipart `file`, ≤ 1 MB, ≤ 1,000 rows); dry run saves nothing | Admin, Operator | ADVANCED A-06 | — |
+| `GET /api/public/track/:code` | Public tracking view (no sign-in; 30/min/IP) | Public | ADVANCED A-05 | — |
+| `GET /api/audit-logs` | Audit log (filters: entityType, entityId, actorId, action, from, to, page) | Admin | ADVANCED A-02 | — |
 | `GET /api/hubs` | Hub list with coordinates | All | ENH | 3 |
 | `GET /api/shipments` | List: pagination, search, status, date filters | All | ORIGINAL | 1→3 |
 | `POST /api/shipments` | Create | Admin, Operator | ORIGINAL | 1→3 |
 | `GET /api/shipments/:id` | Shipment + timeline | All | ORIGINAL | 3 |
 | `PUT /api/shipments/:id` | Update details | Admin, Operator | ORIGINAL | 3 |
 | `POST /api/shipments/:id/events` | Add event + update status | Admin, Operator | ORIGINAL | 3 |
+| `PUT /api/shipments/:id/route` | Save the planned route (whole list of stops); returns the shipment detail | Admin, Operator | ADVANCED A-16 | — |
+| `DELETE /api/shipments/:id/route` | Remove the planned route (204, also when none) | Admin, Operator | ADVANCED A-16 | — |
+| `GET /api/api-keys` | List partner API keys (never the key or hash) | Admin | ADVANCED A-15 | — |
+| `POST /api/api-keys` | Create a key `{ name, scopes }`; the full key is in this answer only (`Cache-Control: no-store`) | Admin | ADVANCED A-15 | — |
+| `DELETE /api/api-keys/:id` | Revoke a key at once (204, also when already revoked) | Admin | ADVANCED A-15 | — |
+| `GET /api/webhooks` | List webhook endpoints with queued/failed counts (never the secret) | Admin | ADVANCED A-14 | — |
+| `POST /api/webhooks` | Add an endpoint `{ url, events }` (https, public address); the signing secret is in this answer only | Admin | ADVANCED A-14 | — |
+| `PATCH /api/webhooks/:id` | Change `{ isActive?, events? }` | Admin | ADVANCED A-14 | — |
+| `DELETE /api/webhooks/:id` | Delete an endpoint with its queue and history | Admin | ADVANCED A-14 | — |
+| `GET /api/webhooks/:id/deliveries` | Deliveries to one endpoint, newest first (paged) | Admin | ADVANCED A-14 | — |
+| `POST /api/webhooks/deliveries/:id/redeliver` | Queue a delivered or failed delivery again (409 while queued) | Admin | ADVANCED A-14 | — |
+| `GET /api/partner/shipments` | Partner: list shipments (same filters/answer as the list) | `X-API-Key` with `shipments:read` | ADVANCED A-15 | — |
+| `GET /api/partner/shipments/:id` | Partner: one shipment with timeline | `X-API-Key` with `shipments:read` | ADVANCED A-15 | — |
+| `POST /api/partner/shipments/:id/events` | Partner: add an event (same F-07 rules, Idempotency-Key) | `X-API-Key` with `events:write` | ADVANCED A-15 | — |
 | `GET /api/dashboard/summary` | Counts, deliveries/day, panels | All | ORIGINAL | 4 |
 | `GET /api/dashboard/map` | Active shipments for map | All | ENH | 4 |
+| `POST /api/stream/ticket` | Single-use stream ticket, 30 s (in-memory, per API process) | All | ADVANCED A-10 | — |
+| `GET /api/stream?ticket=` | `text/event-stream` of live updates (ticket is the permission) | Public (ticket) | ADVANCED A-10 | — |
+| `GET /api/insights?from&to` | On-time %, lane transit times, hub dwell, weekly delay rate (docs/sql/insights.md) | All | ADVANCED A-09 | — |
 | `GET /api/shipments/export.csv` | CSV of filtered list | Admin | ORIGINAL (stretch) | 8 |
 | `GET /api/shipments/:id/documents` | List documents | All | ENH | 7 |
-| `POST /api/shipments/:id/documents` | Upload (multipart `file`) | Admin, Operator | ENH | 7 |
-| `GET /api/documents/:id/download-url` | 5-min presigned URL | All | ENH | 7 |
+| `POST /api/shipments/:id/documents` | Upload (multipart `file`; `?kind=general\|pod`, pod only on a delivered shipment → else 409, A-12) | Admin, Operator | ENH | 7 |
+| `GET /api/documents/:id/download-url` | 5-min presigned URL (local storage: signed link to the route below) | All | ENH | 7 |
+| `GET /api/documents/:id/file?expires=&signature=` | File download through a signed link; **no token** (the HMAC signature is the permission; key derived from `JWT_SECRET`); 403 if invalid/expired. Local storage only (owner decision 2026-12-21) | Public (signed) | ENH | 7 |
 | `DELETE /api/documents/:id` | Delete document | Admin, Operator | ENH | 7 |
 
 Route order: declare `/export.csv` **before** `/:id`.
@@ -290,10 +457,20 @@ Route order: declare `/export.csv` **before** `/:id`.
 **`POST /api/auth/login`** — body `{ "email": "a@b.com", "password": "…" }`
 → `200 { "data": { "token": "<jwt>", "expiresAt": "2026-12-17T08:00:00.000Z", "user": { "id": 1, "name": "…", "email": "…", "role": "admin" } } }`
 
+**Live updates (A-10).** Create, edit, add event and CSV import call `pg_notify('shiptrack_events', json)` with their own transaction client (`realtime/publisher.js`): Postgres delivers it only on commit, so refused/rolled-back changes and idempotent replays announce nothing. Each API process holds one pooled connection that `LISTEN`s (started by the first stream, reconnects with back-off) and writes `event: <type>\ndata: <json>\n\n` to every open stream (`realtime/hub.js`); `: ping` every 25 s; `: connected` once listening. Payload `{ type, shipmentId, shipmentNo, status, actorId, actorName }` (import: `{ type, count, actorId, actorName }`) — `actorId` and the `shipments.imported` type are additions to the A-10 list (own-change toasts are skipped; one event per import instead of one per row). Tickets live in process memory, which suits one API instance; several instances would need a shared ticket store. Supabase: the session pooler (port 5432) supports LISTEN; the transaction pooler (6543) would not. Nginx (when deployed) needs for `/api/stream`: `proxy_buffering off; proxy_read_timeout 1h;`. Frontend: `live/LiveUpdatesContext.jsx` (one `EventSource` per tab in `AppShell`, new ticket per reconnect, back-off 1–30 s), `useLiveReload(reload, matches)` on the dashboard, map, list, shipment panel and bell; a toast for other people's changes.
+
+**Sessions (A-11, replaces the core D-05 approach).** The access JWT lasts 15 minutes (`JWT_EXPIRES_IN`) and the frontend keeps it in memory only. Login and refresh also set `shiptrack_refresh=<32 random bytes, base64url>; Max-Age=604800; Path=/api/auth; HttpOnly; Secure; SameSite=Lax`; only its SHA-256 hash is stored. `POST /api/auth/refresh` revokes the used token, issues a new one (`replaced_by` links them) and answers like login; an already used token → 401, the rest of its chain revoked, audit `auth.refresh_reuse`; every 401 clears the cookie. Two refreshes with the same cookie at the same moment: one wins, the other is treated as reuse (the frontend sends one at a time). Lockout: the 5th failed sign-in in a row sets `locked_until = now() + 15 min` (audit `auth.account_locked`); while locked every sign-in gets `423 ACCOUNT_LOCKED`, even with the right password; a successful sign-in resets the count. Unknown emails are never locked (401 as before). CSRF (`middleware/checkOrigin.js`): POST/PUT/PATCH/DELETE with an `Origin` whose host is not the request's `Host` → `403 FORBIDDEN`; no `Origin` (curl, Postman) → allowed; together with SameSite=Lax and JSON-only bodies. Proxies must pass the browser's `Host` (Vite `changeOrigin: false`; Nginx `proxy_set_header Host $host`).
+
 **`GET /api/auth/me`** → `{ "data": { "id", "name", "email", "role" } }`
 
 **User object** → `{ "id", "name", "email", "role", "isActive", "lastLoginAt": null|iso, "createdAt" }`
 **`POST /api/users`** body `{ "name", "email", "password", "role" }` → `201 { "data": <User> }`
+**CSV import (A-06).** `POST /api/shipments/import?dryRun=true|false`, multipart `file`. Dry run (default) → `200 { data: { total, valid, errors: [{ row, field, message }], rows: [{ row, values }] } }`, nothing saved. `dryRun=false` → `201 { data: { created, shipments: [{ id, shipmentNo }] } }`, all rows in one transaction (one `INSERT … SELECT FROM unnest()` for shipments and their created events); any bad row → `422 IMPORT_INVALID` with the errors in `details`. Whole-file problems (not UTF-8, wrong header, no rows, > 1,000 rows) → 400 on field `file`; > 1 MB → 413. Row numbers count the header as row 1; `field` is the CSV column name. One `shipment.import` audit entry per file (`entity_id` NULL; after = fileName, count, first/last shipment number). Optional Idempotency-Key keyed on the file's SHA-256. Differences from the A-06 sketch: no `csv-parse` dependency (a 40-line RFC 4180 reader in `utils/csv.js`); the dry run also returns `rows` for the preview; `dryRun` defaults to `true`; results are wrapped in `data` like every other endpoint.
+
+**Public tracking (A-05).** `GET /api/public/track/:code` → `{ "data": { shipmentNo, status, origin, destination, expectedDeliveryDate, proofOfDelivery, events: [{ status, location, eventTime }], places: [{ name, lat, lng }] } }`. The SQL selects only these fields. Code normalised (upper case, O→0, I/L→1); unknown or malformed → the same `404 NOT_FOUND`. `Cache-Control: no-store`, `X-Robots-Tag: noindex` on every answer; `429 RATE_LIMITED` after 30/min/IP. `places` (hub coordinates for the map) is an addition to the A-05 field list; hub positions are public reference data. The signed-in Shipment object carries `trackingCode`.
+
+**Audit log (A-02).** Every change writes one `audit_logs` row in its own transaction (rolled back → no row): `user.create`, `user.update` (name), `user.role_change`, `user.deactivate`, `user.reactivate`, `auth.login_failed` (reason only; typed email/password never stored), `shipment.create`, `shipment.update` (changed fields + version), `event.add`, `document.upload`, `document.delete`. Events and documents use `entity_type = 'shipment'` so one filter shows a shipment's story (the A-02 sketch listed `event` as a type). Keys matching password/hash/token/secret/storageKey are stripped. An idempotent replay writes nothing. `GET /api/audit-logs` → list of `{ id, action, entityType, entityId, actor: {id,name}|null, before, after, requestId, ip, createdAt }` + `meta`, newest first.
+
 **`PATCH /api/users/:id`** body: any of `{ "name", "role", "isActive" }` (strict, ≥1 key). Rules: cannot change own `role`/`isActive`; cannot leave zero active admins → `409 CONFLICT`.
 
 **Hub object** → `{ "id", "name", "state", "lat": 12.97, "lng": 77.59 }` (`is_active=true` only)
@@ -304,18 +481,28 @@ Route order: declare `/export.csv` **before** `/:id`.
   "consignee": "Rajesh Textiles", "weightKg": 420, "status": "in_transit",
   "currentLocation": "Hyderabad", "expectedDeliveryDate": "2026-12-12",
   "createdBy": { "id": 1, "name": "Moulik Gupta" },
-  "createdAt": "…", "updatedAt": "…" }
+  "createdAt": "…", "updatedAt": "…", "version": 3 }
 ```
-**Event object** → `{ "id", "status", "location", "remarks": null|string, "eventTime", "createdBy": { "id", "name" } }`
+**Event object** → `{ "id", "status", "location", "remarks": null|string, "recipientName": null|string, "eventTime", "createdBy": { "id", "name" } }`
+
+**Partner API keys (A-15).** Keys look like `stk_<prefix>_<secret>`: 8 hex characters stored in clear (lookup and display), then 32 random bytes (base64url). Only SHA-256 of the whole key is stored (a fast hash is enough for a 256-bit random secret) and compared in constant time. `/api/partner/*` accepts **only** `X-API-Key` (every other route still needs a person's JWT, and a JWT does not open partner routes): missing/malformed/unknown/revoked key or deactivated creator → one 401 `Invalid or revoked API key`; missing scope → 403; then a 60-requests-per-minute limit per key (429). The request runs as the key's creator (`req.user`) with `apiKeyId`, so the normal controllers and F-07 rules apply unchanged; `shipment_events.api_key_id`, `audit_logs.api_key_id` and the live event's `apiKeyId` record which key acted. Admin actions `api_key.create` / `api_key.revoke` (entity type `api_key`) never contain the key or hash.
+
+**Webhooks (A-14).** Every change that publishes a live event (A-10: `shipment.created`, `shipment.updated`, `event.added`, `shipments.imported`) also inserts one `outbox` row per active endpoint that wants that event, with the same transaction client, so a webhook exists if and only if the change committed. A worker in the API process (`webhooks/worker.js`, started by `server.js`, every 5 s) claims up to 10 due rows with `FOR UPDATE SKIP LOCKED` and pushes their `next_attempt_at` forward by a 20 s lease in the same statement, so several API containers never send the same row at once. It POSTs `{ id, type, createdAt, data }` with `X-ShipTrack-Event`, `X-ShipTrack-Delivery-Id` (the outbox id, the same on every retry, so receivers can drop duplicates) and `X-ShipTrack-Signature: sha256=<HMAC-SHA256(secret, body)>`. 2xx within 5 s = delivered; anything else is logged in `webhook_deliveries` and retried after 30 s, 1, 2 … 32 min; after 8 attempts the row is `dead` and an admin can redeliver it. **SSRF:** https only, no credentials in the URL, IP literals and `localhost` refused when the endpoint is created; at send time the host name is resolved and the connection refused if *any* address is private, loopback, link-local (incl. 169.254.169.254), CGNAT or multicast, and the socket connects to the address that was checked (custom `lookup`), so DNS rebinding cannot slip through. Redirects are never followed and only 4 KB of the answer is read. Delivery is at least once: a crash after sending but before recording sends it again.
+
+**Planned routes (A-16).** `PUT /api/shipments/:id/route` body `{ stops: [{ hub, plannedArrival }] }`: 2–12 stops, first = origin, last = destination, active hubs, no hub twice, planned arrivals strictly increasing (ISO with offset). Replaces the whole plan under the shipment row lock (last save wins); delivered → 409 `CONFLICT` (also for DELETE). A new origin or destination (`PUT /api/shipments/:id`) removes the plan. The shipment detail (`GET /api/shipments/:id`, and the PUT answers) carries `route: null | { stops: [{ seq, hub, plannedArrival, actualArrival, reached }], currentStop, predictedArrival, lateMinutes, atRisk }`: events (oldest first) move the shipment to the next matching planned hub further along (skipped stops count as passed, events off the plan are ignored); lateness = how late the last reached stop was reached, or how far past an overdue next stop it is now; predicted arrival = planned destination arrival + lateness (delivered: the real time); `atRisk` = not delivered, has an ETA, and the predicted day in `APP_TIMEZONE` is after it. Audit actions `shipment.route_plan` / `shipment.route_clear` (before/after = the stops); a live `shipment.updated` goes out.
+
+**Proof of delivery (A-12).** `POST /api/shipments/:id/events` with `status: "delivered"` requires `recipientName` (trimmed, 2–120); any other status with `recipientName` → 400. It is stored on the event, shown in the timeline and kept in the `event.add` audit entry. A document uploaded with `?kind=pod` is proof of delivery (photo or signature); every Document object carries `kind` (`general` | `pod`). The public view only gets `proofOfDelivery: true|false` (recipient name present on an event, or a `pod` document) — never the name or the files.
 
 **`GET /api/shipments`** query: `page=1` `pageSize=20` `q` `status` `from=YYYY-MM-DD` `to=YYYY-MM-DD` `sortBy=createdAt|shipmentNo|origin|consignee|weightKg|status|expectedDeliveryDate` `sortDir=asc|desc`. → list of Shipment objects + `meta`.
 Whitelist map in code, e.g. `{ createdAt: 's.created_at', status: statusOrderExpr, … }` — never interpolate raw query values into SQL.
 
 **`POST /api/shipments`** body `{ "origin", "destination", "consignee", "weightKg", "expectedDeliveryDate"? }` → `201 { "data": <Shipment with events:[created] > }`
 
+**Idempotency (A-04)** on `POST /api/shipments` and `POST /api/shipments/:id/events`: optional header `Idempotency-Key: <UUID>` (other value → 400). The key is claimed in the write's own transaction (`idempotency/service.runOnce`); a repeat with the same body returns the stored `201` answer with `Idempotency-Replayed: true` (a parallel repeat waits for the first); same key with a different body or path → `422 IDEMPOTENCY_KEY_REUSED`. Failed requests store nothing. Keys are per user, live 24 h, removed at start-up and daily. The frontend keeps one key per open form.
+
 **`GET /api/shipments/:id`** → `{ "data": { …Shipment, "events": [ <Event> … newest first ] } }`
 
-**`PUT /api/shipments/:id`** body same keys as create (all optional, ≥1, strict). `origin`/`destination` changes when `status != 'created'` → `409 LOCKED_FIELD`. → `200 { "data": <Shipment> }`
+**`PUT /api/shipments/:id`** body same keys as create (all optional, ≥1, strict) plus required `version` (A-03: the version the edit started from). Old version → `409 STALE_VERSION` with `error.current` = latest Shipment, nothing saved (checked under the row lock, after 404). `origin`/`destination` changes when `status != 'created'` → `409 LOCKED_FIELD`. → `200 { "data": <Shipment> }` with the new version. (`If-Match` from the A-03 spec is not supported; body only.)
 
 **`POST /api/shipments/:id/events`** body `{ "status", "location", "remarks"?, "eventTime"? }` → `201 { "data": { "event": <Event>, "shipment": <Shipment> } }`
 
@@ -348,8 +535,15 @@ Whitelist map in code, e.g. `{ createdAt: 's.created_at', status: statusOrderExp
 | `/login` | `LoginPage` | redirect to `/dashboard` if signed in |
 | `/` | redirect → `/dashboard` | |
 | `/dashboard` | `DashboardPage` | `RequireAuth` |
+| `/insights` | `InsightsPage` (A-09), `?days=30\|90\|365` | `RequireAuth` |
+| `/account/password` | `ChangePasswordPage` (A-11), linked from the account menu | `RequireAuth` |
 | `/shipments` and `/shipments/:id` | `ShipmentsPage` (same component; panel opens when `:id` present) | `RequireAuth` |
 | `/users` | `UsersPage` | `RequireAuth` + `RequireRole('admin')` |
+| `/activity` | `ActivityPage` (A-02) | `RequireAuth` + `RequireRole('admin')` |
+| `/partner-keys` | `ApiKeysPage` (A-15; not `/api-keys`, which the `/api` proxy rule would catch) | `RequireAuth` + `RequireRole('admin')` |
+| `/webhooks` | `WebhooksPage` (A-14): endpoints, signing secret shown once, deliveries, redeliver | `RequireAuth` + `RequireRole('admin')` |
+| `/t/:code` | `TrackingPage` (A-05): standalone, no top bar | none (public) |
+| `/shipments/import` | `ImportPage` (A-06) | `RequireAuth` + `RequireRole(['admin','operator'])` |
 | `*` | `NotFoundPage` | |
 Nginx serves `index.html` for unknown non-`/api` paths (`try_files`).
 
@@ -360,7 +554,7 @@ Nginx serves `index.html` for unknown non-`/api` paths (`try_files`).
 - **Local state** for forms and modals.
 
 ### 7.3 API client (`src/api/client.js`)
-One `request(method, path, {body, query})` function: prefixes `/api`, adds `Authorization` from `AuthContext` token (stored in `localStorage['shiptrack.token']`), parses JSON, converts error responses into an `ApiError {status, code, message, details}`, and on `401` (except from `/auth/login`) calls the logout handler (clears token, navigates to `/login?next=…`, shows toast). Feature files (`shipments.js` …) export plain functions (`listShipments(params)`), never `fetch` calls inside components. Dev: Vite `server.proxy['/api'] → http://localhost:4000`; same relative URLs work behind Nginx.
+One `request(method, path, {body, query})` function: prefixes `/api`, adds `Authorization` from the access token held in the client module's memory (A-11; set only by `AuthContext`), parses JSON, converts error responses into an `ApiError {status, code, message, details}`. On `401` (except from `/auth/login|refresh|logout`) it asks `AuthContext` to renew the token once from the refresh cookie (one renewal at a time) and repeats the request; if renewal fails the session ends (navigates to `/login?next=…`, shows toast). On page load `AuthContext` calls `/auth/refresh` to restore the session. Feature files (`shipments.js` …) export plain functions (`listShipments(params)`), never `fetch` calls inside components. Dev: Vite `server.proxy['/api'] → http://localhost:4000`; same relative URLs work behind Nginx.
 
 ### 7.4 Formatting utilities
 `status.js` holds the single status table `{ key, label, color, order }`. `format.js`: date/time (`Intl.DateTimeFormat`, `en-IN`), number (`Intl.NumberFormat`), weight (`420 kg`). `map.js`: projection and arc path helper (`arc(a,b)` quadratic curve, same maths as mockup).
@@ -374,25 +568,25 @@ Plain CSS files + CSS custom properties from `tokens.css` (IMPLEMENTATION §7.3)
 |---|---|---|
 | `NODE_ENV` | api | `development` \| `test` \| `production` |
 | `PORT` | api | `4000` |
-| `DATABASE_URL` | api | `postgres://shiptrack:CHANGE_ME@localhost:5432/shiptrack` |
+| `DATABASE_URL` | api | `postgres://shiptrack:CHANGE_ME@localhost:5432/shiptrack`. Supabase: the **Session pooler** string plus `?sslmode=verify-full&sslrootcert=<path to Supabase CA .crt>` — node-postgres reads the CA from these parameters (checked 2026-12-21: without the CA the connection is refused with `SELF_SIGNED_CERT_IN_CHAIN`) |
 | `DATABASE_URL_TEST` | api (tests) | `postgres://shiptrack:CHANGE_ME@localhost:5432/shiptrack_test`; used instead of `DATABASE_URL` when `NODE_ENV=test`; the database name must end in `_test` or config refuses to load (owner decision 2026-12-17) |
 | `DATABASE_SSL` | api | `false` locally, `true` for Supabase (D-18) |
 | `JWT_SECRET` | api | ≥32 random chars; generate with `openssl rand -base64 48` |
-| `JWT_EXPIRES_IN` | api | `8h` |
+| `JWT_EXPIRES_IN` | api | `15m` (access token, A-11; the refresh cookie lasts 7 days) |
 | `BCRYPT_COST` | api | `12` (use `4` in tests only) |
 | `APP_TIMEZONE` | api | `Asia/Kolkata` |
 | `LOG_LEVEL` | api | `info` |
 | `SEED_ADMIN_NAME`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | seeds | first admin |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | compose db | |
-| `STORAGE_DRIVER` | api (E-04) | `local` \| `s3` |
+| `STORAGE_DRIVER` | api (E-04) | `local` \| `s3` (default `local`; `s3` not built yet — start-up fails with a clear message) |
 | `S3_BUCKET`, `AWS_REGION` | api (E-04) | credentials come from the IAM role, never env |
-| `UPLOAD_DIR` | api (E-04, local) | `/data/uploads` |
+| `UPLOAD_DIR` | api (E-04, local) | `/data/uploads` in Docker; default `backend/uploads` (git-ignored); tests use a folder in the OS temp dir |
 
 ## 9. Docker, Nginx, Compose (Week 5)
 
 - **Backend Dockerfile:** multi-stage — `deps` (`npm ci --omit=dev`), final `node:<lts>-alpine`; copies `src`, `migrations`, `seeds`; runs as `USER node`; `HEALTHCHECK` calls `/api/health`; `CMD ["node","src/server.js"]`; `.dockerignore` excludes `node_modules`, `.env`, tests. Record image size in the weekly report.
 - **Frontend Dockerfile:** stage 1 `node` builds with `npm ci && npm run build`; stage 2 `nginx:alpine` copies `dist` and `nginx.conf`.
-- **`nginx.conf`:** `location / { try_files $uri /index.html; }` · `location /assets/ { add_header Cache-Control "public, max-age=31536000, immutable"; }` · `location /api/ { proxy_pass http://api:4000; proxy_set_header Host $host; X-Real-IP; X-Forwarded-For; X-Forwarded-Proto }` · `client_max_body_size 6m` · gzip on · security headers (§10 of IMPLEMENTATION) · `server_tokens off`.
+- **`nginx.conf`:** `location / { try_files $uri /index.html; }` · `location /assets/ { add_header Cache-Control "public, max-age=31536000, immutable"; }` · `location /api/ { proxy_pass http://api:4000; proxy_set_header Host $host; X-Real-IP; X-Forwarded-For; X-Forwarded-Proto }` · `location /api/stream { same proxy settings + proxy_buffering off; proxy_read_timeout 1h; }` (A-10) · `client_max_body_size 6m` · gzip on · security headers (§10 of IMPLEMENTATION) · `server_tokens off`.
 - **`docker-compose.yml`:** services `db` (postgres:16-alpine, named volume `pgdata`, `pg_isready` healthcheck), `api` (build `./backend`, env from `.env`, `depends_on: db: condition: service_healthy`, runs `npm run migrate` then server via an entrypoint script), `web` (build `./frontend`, ports `80:80`, depends on `api`). Only `web` publishes a port.
 - **`docker-compose.prod.yml`:** override removing `db`, setting `DATABASE_URL` to the Supabase connection string and `DATABASE_SSL=true`, pulling images from the registry by tag.
 - Acceptance (Plan): fresh clone + `.env` from §8 + `docker compose up` → app usable at `http://localhost`; seed admin via `docker compose exec api npm run db:seed`.
@@ -415,7 +609,7 @@ Branch protection on `main`: PR required, status checks (backend, frontend, dock
 | Network | **Custom VPC** `10.0.0.0/16`: 2 public subnets (EC2 in one), 2 private subnets in different AZs (RDS subnet group), Internet Gateway, **no NAT gateway**; Elastic IP on the instance. Diagram must show all of it. Terraform for this is A-13 |
 | EC2 | t3.micro (or t2 per free-tier eligibility), Amazon Linux 2023, Docker + compose plugin, instance profile with SSM + S3 + CloudWatch permissions |
 | SG `web-sg` | inbound 80, 443 from `0.0.0.0/0`; **no 22** (SSM) |
-| Database (D-18) | **Supabase** project, PostgreSQL 16, instead of RDS. Connect through the Supabase **connection pooler in session mode** (the direct connection may be IPv6-only); `DATABASE_SSL=true` with certificate verification (add Supabase's CA certificate if verification fails — never disable it); strong database password stored only in the server's `.env`/SSM; free projects pause after a period of inactivity — wake before demos. The RDS-specific items in this section (private subnets for RDS, `db-sg`) no longer apply. Verify all Supabase details against its current docs when setting up. |
+| Database (D-18) | **Supabase** project (set up 2026-12-21: region **Tokyo `ap-northeast-1`** — the new-project screen offered only broad regions; put EC2 in the same region so each query stays local; PostgreSQL 17; Data API off; SSL enforced; migration 005 locks out the API roles), instead of RDS. Connect through the Supabase **connection pooler in session mode** (the direct connection may be IPv6-only); `DATABASE_SSL=true` with certificate verification (add Supabase's CA certificate if verification fails — never disable it); strong database password stored only in the server's `.env`/SSM; free projects pause after a period of inactivity — wake before demos. The RDS-specific items in this section (private subnets for RDS, `db-sg`) no longer apply. Verify all Supabase details against its current docs when setting up. |
 | S3 | private bucket, Block Public Access on, SSE-S3, versioning optional; bucket policy limited to the instance role |
 | IAM | instance role least-privilege (S3 object read/write on the bucket prefix, CloudWatch logs, SSM core); GitHub OIDC deploy role limited to SSM `SendCommand` on the instance |
 | HTTPS | Nginx + Let's Encrypt (certbot, `--nginx`) for a domain or `<ip>.sslip.io` hostname; HTTP→HTTPS redirect; HSTS after a successful test; `certbot renew --dry-run` documented and a cron/systemd timer for renewal |

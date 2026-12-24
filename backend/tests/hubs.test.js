@@ -9,7 +9,9 @@ const INACTIVE_HUB = 'Test inactive hub';
 
 beforeAll(async () => {
   await seedHubs(pool);
-  await query('INSERT INTO hubs (name, lat, lng, is_active) VALUES ($1, 0, 0, false) ON CONFLICT DO NOTHING', [INACTIVE_HUB]);
+  await query('INSERT INTO hubs (name, lat, lng, is_active) VALUES ($1, 0, 0, false) ON CONFLICT DO NOTHING', [
+    INACTIVE_HUB,
+  ]);
 });
 
 afterAll(async () => {

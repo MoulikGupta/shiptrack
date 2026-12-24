@@ -1,0 +1,153 @@
+# Continuous integration (ARCHITECTURE.md §10, task T5.3).
+# Runs lint and tests for the backend and the frontend on every pull request and on every
+# push to main, plus a report-only `npm audit` (T5.6). The Docker image build (step 3 of §10)
+# and the GHCR push (T5.4) are left out until the Docker tasks T4.1–T4.6 are done (deferred by
+# the owner on 2026-12-18).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The jobs only read the code; no job needs to write to the repository.
+permissions:
+  contents: read
+
+# A new push to the same branch or PR cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      # A throwaway PostgreSQL 16 that lives only for this job. "trust" auth means no
+      # password is needed, so there is no secret to store; the port is only reachable
+      # from inside the job's runner.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: shiptrack
+          POSTGRES_DB: shiptrack_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        # Wait until the database accepts connections before the steps start.
+        options: >-
+          --health-cmd "pg_isready -U shiptrack -d shiptrack_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # `npm run migrate` reads DATABASE_URL; the tests read DATABASE_URL_TEST (its name must
+      # end in _test, see src/config/env.js). Both point at the same CI database.
+      DATABASE_URL: postgres://shiptrack@localhost:5432/shiptrack_test
+      DATABASE_URL_TEST: postgres://shiptrack@localhost:5432/shiptrack_test
+      # JWT_SECRET is not set here: tests/setupEnv.js supplies a test-only value.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      # Report-only (IMPLEMENTATION.md §10 item 12): known issues show in the log but do not
+      # fail the build. Make it blocking later by removing continue-on-error.
+      - name: npm audit (report only)
+        run: npm audit
+        continue-on-error: true
+      - run: npm run lint
+      # Fails if a file is not formatted; fix locally with `npm run format`.
+      - run: npm run format:check
+      # The API contract (A-01) must stay valid OpenAPI; pinned version, nothing added to package.json.
+      - name: Lint OpenAPI contract
+        run: npx --yes @redocly/cli@2.98.0 lint ../docs/openapi.yaml
+      - run: npm run migrate
+      # Runs all Jest tests with coverage; fails if line coverage drops below 60 % (jest.config.js).
+      - run: npm run test:coverage
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: backend-coverage
+          path: backend/coverage/
+          retention-days: 14
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # Report-only (IMPLEMENTATION.md §10 item 12): known issues show in the log but do not
+      # fail the build. Make it blocking later by removing continue-on-error.
+      - name: npm audit (report only)
+        run: npm audit
+        continue-on-error: true
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+
+  # Browser tests (ADVANCED_TRACK A-07): Playwright starts the API (port 4100, against this job's
+  # throwaway database) and the Vite dev server (port 5180), then drives the Google Chrome that
+  # GitHub's Ubuntu image already has. No Docker yet: the stack runs directly on the runner.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: shiptrack
+          POSTGRES_DB: shiptrack_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U shiptrack -d shiptrack_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgres://shiptrack@localhost:5432/shiptrack_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - run: npm ci
+        working-directory: backend
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run test:e2e
+        working-directory: frontend
+      # Traces, screenshots and the HTML report, only when a test failed.
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 14

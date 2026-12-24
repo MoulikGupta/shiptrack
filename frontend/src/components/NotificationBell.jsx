@@ -2,6 +2,7 @@ import { useCallback, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { getDashboardSummary } from '../api/dashboard';
 import { useApi } from '../hooks/useApi';
+import { useLiveReload } from '../live/LiveUpdatesContext';
 import { useDismiss } from '../hooks/useDismiss';
 import { formatNumber } from '../utils/format';
 import ErrorState from './ErrorState';
@@ -22,6 +23,7 @@ export function badgeText(count) {
  */
 export default function NotificationBell() {
   const { data, loading, error, reload } = useApi(getDashboardSummary);
+  useLiveReload(reload); // A-10: the badge follows new delays at once
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
   const buttonRef = useRef(null);

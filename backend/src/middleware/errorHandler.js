@@ -2,7 +2,7 @@ const AppError = require('../utils/AppError');
 const logger = require('../utils/logger');
 
 // The single place that turns errors into HTTP responses, so every failure
-// has the same shape: { error: { code, message, details?, requestId } }.
+// has the same shape: { error: { code, message, details?, current?, requestId } }.
 // eslint-disable-next-line no-unused-vars -- Express needs all four arguments to treat this as an error handler.
 function errorHandler(err, req, res, next) {
   // Body that is not valid JSON (thrown by express.json()).
@@ -20,9 +20,21 @@ function errorHandler(err, req, res, next) {
     err = new AppError(500, 'INTERNAL_ERROR', 'Something went wrong');
   }
 
+  // A streamed response (the CSV export) may fail after its headers and some data went out.
+  // A JSON error cannot be sent any more, so cut the connection: the client sees a failed download.
+  // (An unexpected error was already logged above.)
+  if (res.headersSent) {
+    res.destroy();
+    return;
+  }
+
   const body = { code: err.code, message: err.message, requestId: req.id };
   if (err.details) {
     body.details = err.details;
+  }
+  // 409 STALE_VERSION (A-03) carries the latest version of the record.
+  if (err.current) {
+    body.current = err.current;
   }
 
   res.status(err.status).json({ error: body });

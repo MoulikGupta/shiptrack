@@ -6,9 +6,13 @@ info:
     Contract for the ShipTrack REST API (ADVANCED_TRACK.md A-01).
     `ARCHITECTURE.md §6` is the human summary; any API change updates both in the same PR.
 
-    **Phase 2 (in progress):** every endpoint except `/health` and `/auth/login` requires
-    `Authorization: Bearer <jwt>` (from `/auth/login`). Data comes from PostgreSQL.
-    Endpoints are added here as they are implemented.
+    Every endpoint except `/health`, `/auth/login`, `/auth/refresh`, `/auth/logout`, the public tracking
+    view and signed file links requires `Authorization: Bearer <jwt>`. Data comes from PostgreSQL.
+
+    **Sessions (A-11):** the access token (JWT, 15 minutes) comes in the JSON body; a refresh token
+    comes as the httpOnly cookie `shiptrack_refresh` (Secure, SameSite=Lax, Path=/api/auth, 7 days) and is
+    swapped for a new one by `POST /auth/refresh`. **CSRF:** a POST/PUT/PATCH/DELETE whose `Origin`
+    header is not this server's host is refused with 403 FORBIDDEN (requests without `Origin` are allowed).
   license:
     name: Internal
     identifier: UNLICENSED
@@ -28,6 +32,20 @@ tags:
     description: Overview counts and panels
   - name: users
     description: User management (admin only)
+  - name: documents
+    description: Files attached to a shipment (E-04)
+  - name: audit
+    description: Audit log of changes (A-02, admin only)
+  - name: public
+    description: No sign-in (A-05 public tracking)
+  - name: live
+    description: Live updates over Server-Sent Events (A-10)
+  - name: api-keys
+    description: Partner API keys, managed by admins (A-15)
+  - name: partner
+    description: 'Partner API: X-API-Key only, scope-checked, 60 requests per minute per key (A-15)'
+  - name: webhooks
+    description: Outbound webhooks with a transactional outbox, managed by admins (A-14)
 security:
   - bearerAuth: []
 
@@ -57,7 +75,9 @@ paths:
       operationId: login
       security: []  # public
       summary: Sign in and get a JWT
-      description: Unknown email, wrong password and deactivated user all return the same 401.
+      description: |
+        Unknown email, wrong password and deactivated user all return the same 401. Also sets the
+        refresh cookie (A-11). Five failed sign-ins in a row lock the account for 15 minutes (423).
       requestBody:
         required: true
         content:
@@ -72,6 +92,10 @@ paths:
       responses:
         '200':
           description: Signed in
+          headers:
+            Set-Cookie:
+              description: '`shiptrack_refresh=<token>; Max-Age=604800; Path=/api/auth; HttpOnly; Secure; SameSite=Lax`'
+              schema: { type: string }
           content:
             application/json:
               schema:
@@ -87,11 +111,95 @@ paths:
                       user: { $ref: '#/components/schemas/CurrentUser' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '423':
+          description: Account locked for 15 minutes after 5 failed sign-ins in a row (code ACCOUNT_LOCKED), even with the right password.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '429':
           description: 'More than 10 attempts in 15 minutes for this IP + email (code RATE_LIMITED). Retry-After header says when to try again.'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshSession
+      security: []  # uses the refresh cookie
+      summary: Swap the refresh cookie for a new access token and a new cookie (A-11)
+      description: |
+        Rotation: the used token stops working. Sending an already used token again revokes the rest
+        of its chain (that sign-in ends on every device holding it) and is audited as auth.refresh_reuse.
+        Every 401 also clears the cookie.
+      parameters:
+        - { name: shiptrack_refresh, in: cookie, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: New session; same body as login, plus a new Set-Cookie
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [token, expiresAt, user]
+                    properties:
+                      token: { type: string }
+                      expiresAt: { type: string, format: date-time }
+                      user: { $ref: '#/components/schemas/CurrentUser' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      security: []  # uses the refresh cookie
+      summary: Sign out; the refresh token is revoked on the server and the cookie cleared (A-11)
+      parameters:
+        - { name: shiptrack_refresh, in: cookie, required: false, schema: { type: string } }
+      responses:
+        '204': { description: Signed out (also without a cookie) }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /auth/change-password:
+    post:
+      tags: [auth]
+      operationId: changePassword
+      summary: Change your own password (any role, A-11)
+      description: |
+        Needs the current password. Signs out the user's other sessions (their refresh tokens are
+        revoked); the session whose cookie came with the request stays signed in. Audited as auth.password_change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, minLength: 1, maxLength: 128 }
+                newPassword:
+                  type: string
+                  minLength: 8
+                  maxLength: 72
+                  description: At least one letter and one digit; must differ from the current password.
+      responses:
+        '204': { description: Changed }
+        '400':
+          description: Invalid input, or the current password is wrong (details field currentPassword).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '500': { $ref: '#/components/responses/InternalError' }
 
   /auth/me:
@@ -193,6 +301,9 @@ paths:
       description: |
         Creates the shipment with status `created`, `currentLocation` = origin,
         and its first timeline event. Numbers are unique and increasing (`SHP-1001`, `SHP-1002`, ...).
+        Send an `Idempotency-Key` so a repeated request (retry, double click) creates only one shipment (A-04).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -200,7 +311,9 @@ paths:
             schema: { $ref: '#/components/schemas/CreateShipmentInput' }
       responses:
         '201':
-          description: Created
+          description: Created (or, for a repeated Idempotency-Key, the stored answer of the first request)
+          headers:
+            Idempotency-Replayed: { $ref: '#/components/headers/IdempotencyReplayed' }
           content:
             application/json:
               schema:
@@ -211,8 +324,128 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
         '500': { $ref: '#/components/responses/InternalError' }
 
+  /shipments/import:
+    post:
+      tags: [shipments]
+      operationId: importShipments
+      summary: Bulk import of shipments from CSV, with dry run (A-06)
+      description: |
+        Admins and operators. Multipart field `file`: a UTF-8 CSV, at most 1 MB and 1,000 shipment rows.
+        The first row must name exactly the columns `origin,destination,consignee,weight_kg,expected_delivery_date`
+        (any order and case); blank lines are skipped. Each row is checked with the create rules (F-04):
+        known hubs, origin ≠ destination, weight > 0 with at most 2 decimals, date not in the past (may be empty).
+        `dryRun=true` (the default) checks and saves nothing. `dryRun=false` creates every shipment with its
+        `created` event in one transaction, or none: one bad row gives 422 `IMPORT_INVALID` with the full list
+        in `details` (`{row, field, message}`). One audit entry `shipment.import` per file. Optional
+        Idempotency-Key (A-04): the same key with the same file returns the first answer.
+      parameters:
+        - name: dryRun
+          in: query
+          required: false
+          schema: { type: string, enum: ['true', 'false'], default: 'true' }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: Dry run result (nothing saved)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ImportCheck' }
+        '201':
+          description: Every row imported
+          headers:
+            Idempotency-Replayed: { $ref: '#/components/headers/IdempotencyReplayed' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [created, shipments]
+                    properties:
+                      created: { type: integer }
+                      shipments:
+                        type: array
+                        description: In file order.
+                        items:
+                          type: object
+                          required: [id, shipmentNo]
+                          properties:
+                            id: { type: integer }
+                            shipmentNo: { type: string }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413':
+          description: File over 1 MB (code PAYLOAD_TOO_LARGE).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: |
+            At least one row has errors, nothing imported (code IMPORT_INVALID, `details` lists every problem);
+            or the Idempotency-Key was used for another request (code IDEMPOTENCY_KEY_REUSED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /shipments/export.csv:
+    get:
+      tags: [shipments]
+      operationId: exportShipmentsCsv
+      summary: CSV of every shipment matching the list filters, no pagination (admin only, E-05)
+      description: |
+        Takes the same filters and sort as `GET /shipments`; `page` and `pageSize` are ignored.
+        Streamed; read as one consistent snapshot. Cells starting with `=`, `+`, `-`, `@`, tab or
+        carriage return get a leading `'` so spreadsheets do not run them as formulas.
+        Errors before the first byte are JSON as usual; a failure mid-stream closes the connection.
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ShipmentStatus' } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [createdAt, shipmentNo, origin, consignee, weightKg, status, expectedDeliveryDate]
+            default: createdAt
+        - { name: sortDir, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
+      responses:
+        '200':
+          description: |
+            CSV (RFC 4180, CRLF line ends) with the header
+            `shipment_no,origin,destination,consignee,weight_kg,status,expected_delivery_date,created_by,created_at`.
+            `created_by` is the creator's name; `created_at` is ISO 8601 in UTC.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="shipments-YYYY-MM-DD.csv"` (date in APP_TIMEZONE)'
+              schema: { type: string }
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /shipments/{id}:
     get:
       tags: [shipments]
@@ -244,7 +477,10 @@ paths:
       description: |
         Admin and operator only. Send only the fields to change (at least one).
         Origin and destination can change only while the status is created; otherwise 409 LOCKED_FIELD.
-        Status and location change only through events. Last write wins (no version check yet).
+        Status and location change only through events.
+        Optimistic concurrency (A-03): send `version`, the shipment version the edit started from. If the
+        shipment was edited or got an event since, the answer is 409 STALE_VERSION with the latest
+        shipment in `error.current`, and nothing is saved.
       parameters:
         - name: id
           in: path
@@ -257,8 +493,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              minProperties: 1
+              minProperties: 2
+              required: [version]
               properties:
+                version: { type: integer, minimum: 1, description: 'The version the edit started from (not a change itself).' }
                 origin: { type: string, description: Active hub name. }
                 destination: { type: string, description: 'Active hub name, different from origin.' }
                 consignee: { type: string, minLength: 2, maxLength: 120 }
@@ -269,7 +507,7 @@ paths:
                   description: Today or later (APP_TIMEZONE); null clears it.
       responses:
         '200':
-          description: The updated shipment (without events)
+          description: The updated shipment (without events, with its `route`). A new origin or destination removes the planned route (A-16).
           content:
             application/json:
               schema:
@@ -282,7 +520,9 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: Origin or destination changed after the shipment left its origin (code LOCKED_FIELD).
+          description: |
+            LOCKED_FIELD: origin or destination changed after the shipment left its origin.
+            STALE_VERSION: `version` is out of date; `error.current` holds the latest shipment.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -298,11 +538,13 @@ paths:
         Allowed transitions (F-07): created → in_transit; in_transit → in_transit, out_for_delivery,
         delayed, delivered; out_for_delivery → delayed, delivered; delayed → in_transit,
         out_for_delivery; delivered is final. Anything else returns 409 INVALID_STATUS_TRANSITION.
+        Accepts an `Idempotency-Key` like create shipment (A-04).
       parameters:
         - name: id
           in: path
           required: true
           schema: { type: integer, minimum: 1 }
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -315,13 +557,20 @@ paths:
                 status: { type: string, enum: [in_transit, out_for_delivery, delivered, delayed] }
                 location: { type: string, description: Must be an active hub name. }
                 remarks: { type: string, maxLength: 500, description: 'Required (at least 3 characters) when status is delayed.' }
+                recipientName:
+                  type: string
+                  minLength: 2
+                  maxLength: 120
+                  description: Proof of delivery (A-12). Required when status is delivered; refused for any other status.
                 eventTime:
                   type: string
                   format: date-time
                   description: Defaults to now. Not earlier than the latest event, not more than 5 minutes in the future.
       responses:
         '201':
-          description: Event added
+          description: Event added (or the stored answer for a repeated Idempotency-Key)
+          headers:
+            Idempotency-Replayed: { $ref: '#/components/headers/IdempotencyReplayed' }
           content:
             application/json:
               schema:
@@ -343,8 +592,218 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
         '500': { $ref: '#/components/responses/InternalError' }
 
+  /shipments/{id}/route:
+    put:
+      tags: [shipments]
+      operationId: saveRoutePlan
+      summary: Save the planned route (A-16)
+      description: |
+        Admin and operator only. Replaces the whole plan (last save wins; the shipment row is locked).
+        2–12 stops; the first is the origin, the last the destination; every hub active; no hub twice;
+        each planned arrival after the one before. A delivered shipment's route cannot change (409).
+        Progress and the predicted arrival are calculated when the shipment is read (`route` on the detail).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [stops]
+              properties:
+                stops:
+                  type: array
+                  minItems: 2
+                  maxItems: 12
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [hub, plannedArrival]
+                    properties:
+                      hub: { type: string, maxLength: 80, description: Active hub name. }
+                      plannedArrival: { type: string, format: date-time, description: 'With an offset, e.g. 2026-12-22T10:30:00+05:30.' }
+      responses:
+        '200':
+          description: The shipment detail with its new route
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ShipmentWithEvents' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The shipment is delivered (code CONFLICT).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [shipments]
+      operationId: clearRoutePlan
+      summary: Remove the planned route (A-16)
+      description: Admin and operator only. 204 also when there was no plan. Refused (409) once delivered.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: No planned route any more }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The shipment is delivered (code CONFLICT).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /shipments/{id}/documents:
+    get:
+      tags: [documents]
+      operationId: listShipmentDocuments
+      summary: Documents of a shipment, newest first
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: The documents (may be empty)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Document' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [documents]
+      operationId: uploadShipmentDocument
+      summary: Attach a file (admin, operator)
+      description: |
+        PDF, JPEG or PNG; the declared type must match the file's first bytes. At most 5 MB (413)
+        and 20 documents per shipment (409 CONFLICT). The file name is cleaned (no folders or special
+        characters, max 200 characters). With kind=pod the file is proof of delivery (A-12), allowed
+        only once the shipment is delivered (409 CONFLICT otherwise).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: kind, in: query, required: false, schema: { type: string, enum: [general, pod], default: general } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Document' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The shipment already has 20 documents (code CONFLICT).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          description: File over 5 MB (code PAYLOAD_TOO_LARGE).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /documents/{id}/download-url:
+    get:
+      tags: [documents]
+      operationId: getDocumentDownloadUrl
+      summary: A signed link to the file, valid for 5 minutes
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: The link (relative to the site) and when it stops working
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [url, expiresAt]
+                    properties:
+                      url: { type: string, example: '/api/documents/7/file?expires=1797846300&signature=3f…' }
+                      expiresAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /documents/{id}/file:
+    get:
+      tags: [documents]
+      operationId: downloadDocumentFile
+      summary: Download the file through a signed link (no token needed)
+      description: |
+        The link from `download-url` is the permission, like an S3 presigned URL (owner decision
+        2026-12-21, local storage). Sent as an attachment with the stored content type.
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: expires, in: query, required: true, schema: { type: integer }, description: Unix seconds }
+        - { name: signature, in: query, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+      responses:
+        '200':
+          description: The file
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403':
+          description: The link is invalid or has expired (code FORBIDDEN).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /documents/{id}:
+    delete:
+      tags: [documents]
+      operationId: deleteDocument
+      summary: Delete a document and its file (admin, operator)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: Deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /dashboard/summary:
     get:
       tags: [dashboard]
@@ -361,6 +820,32 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: '#/components/schemas/DashboardSummary' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /insights:
+    get:
+      tags: [dashboard]
+      operationId: getInsights
+      summary: On-time %, lane transit times, hub dwell, weekly delay rate (A-09)
+      description: |
+        All signed-in roles. Period = inclusive dates in APP_TIMEZONE (default: the last 90 days; at most 366 days).
+        Definitions and query plans: docs/sql/insights.md. Percentages have one decimal and are null when there is
+        nothing to divide by.
+      parameters:
+        - { name: from, in: query, required: false, schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Figures for the period
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/Insights' }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '500': { $ref: '#/components/responses/InternalError' }
 
@@ -505,12 +990,513 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500': { $ref: '#/components/responses/InternalError' }
 
+  /audit-logs:
+    get:
+      tags: [audit]
+      operationId: listAuditLogs
+      summary: Audit log, newest first (admin only)
+      description: |
+        One entry per change: user.create, user.update, user.role_change, user.deactivate, user.reactivate,
+        auth.login_failed, shipment.create, shipment.update, event.add, document.upload, document.delete.
+        Events and documents are logged against their shipment. before/after never contain passwords,
+        hashes, tokens or storage keys. Dates are calendar days in APP_TIMEZONE, both ends inclusive.
+      parameters:
+        - { name: entityType, in: query, schema: { type: string, enum: [user, shipment] } }
+        - { name: entityId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: actorId, in: query, schema: { type: integer, minimum: 1 } }
+        - name: action
+          in: query
+          schema:
+            type: string
+            enum: [user.create, user.update, user.role_change, user.deactivate, user.reactivate, auth.login_failed,
+              shipment.create, shipment.update, event.add, document.upload, document.delete]
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: One page of entries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditEntry' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /stream/ticket:
+    post:
+      tags: [live]
+      operationId: createStreamTicket
+      summary: Single-use ticket for the live update stream (any role, A-10)
+      description: EventSource cannot send an Authorization header, so the page trades its token for a ticket first. Works once, for 30 seconds.
+      responses:
+        '201':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [ticket, expiresAt]
+                    properties:
+                      ticket: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+                      expiresAt: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /stream:
+    get:
+      tags: [live]
+      operationId: openStream
+      security: []  # the ticket is the permission
+      summary: Live update stream (text/event-stream, A-10)
+      description: |
+        Stays open. Sends the comment `: connected` once listening, `: ping` every 25 s, and one block per
+        committed change: `event: <type>` + `data: <LiveEvent JSON>`. Types: shipment.created,
+        shipment.updated, event.added, shipments.imported. Every role gets every event; the payload has only
+        ids, the shipment number, the status and who made the change. Reconnect with a new ticket.
+      parameters:
+        - { name: ticket, in: query, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
+      responses:
+        '200':
+          description: Event stream (Cache-Control no-cache, X-Accel-Buffering no)
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/LiveEvent' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: Ticket unknown, already used or expired, or the user was deactivated (code UNAUTHENTICATED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /api-keys:
+    get:
+      tags: [api-keys]
+      operationId: listApiKeys
+      summary: All API keys, newest first (never the key or its hash)
+      description: Admin only.
+      responses:
+        '200':
+          description: The keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ApiKey' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [api-keys]
+      operationId: createApiKey
+      summary: Create a key; the full key is in this answer only
+      description: |
+        Admin only. The key has the form `stk_<prefix>_<secret>` (8 hex characters, then 43 base64url
+        characters); only its SHA-256 hash is stored. The answer carries `Cache-Control: no-store`.
+        Audit action `api_key.create` (name, prefix, scopes; never the key).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, scopes]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 80 }
+                scopes:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: { type: string, enum: ['shipments:read', 'events:write'] }
+      responses:
+        '201':
+          description: The new key, with `key` shown this once
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/ApiKey'
+                      - type: object
+                        required: [key]
+                        properties:
+                          key: { type: string, pattern: '^stk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /api-keys/{id}:
+    delete:
+      tags: [api-keys]
+      operationId: revokeApiKey
+      summary: Revoke a key at once (204, also when already revoked)
+      description: Admin only. Keys are never deleted, so history can still name them. Audit action `api_key.revoke`.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: Revoked }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /partner/shipments:
+    get:
+      tags: [partner]
+      operationId: partnerListShipments
+      summary: List shipments (scope shipments:read)
+      description: Same filters, paging and answer as `GET /shipments`.
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ShipmentStatus' } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: One page of shipments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Shipment' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/ApiKeyRefused' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /partner/shipments/{id}:
+    get:
+      tags: [partner]
+      operationId: partnerGetShipment
+      summary: One shipment with its timeline (scope shipments:read)
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: The shipment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ShipmentWithEvents' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/ApiKeyRefused' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /partner/shipments/{id}/events:
+    post:
+      tags: [partner]
+      operationId: partnerAddEvent
+      summary: Add a tracking event (scope events:write)
+      description: |
+        Same body, rules (F-07 transitions, hubs, delay remarks, proof of delivery) and Idempotency-Key as
+        `POST /shipments/{id}/events`. The event is recorded in the key creator's name with `apiKey` set;
+        the audit entry carries the key too.
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status, location]
+              properties:
+                status: { type: string, enum: [in_transit, out_for_delivery, delivered, delayed] }
+                location: { type: string }
+                remarks: { type: string, maxLength: 500 }
+                recipientName: { type: string, minLength: 2, maxLength: 120 }
+                eventTime: { type: string, format: date-time }
+      responses:
+        '201':
+          description: Event added (or the stored answer for a repeated Idempotency-Key)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [event, shipment]
+                    properties:
+                      event: { $ref: '#/components/schemas/Event' }
+                      shipment: { $ref: '#/components/schemas/Shipment' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/ApiKeyRefused' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Transition not allowed (INVALID_STATUS_TRANSITION).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /public/track/{code}:
+    get:
+      tags: [public]
+      operationId: getPublicTracking
+      security: []  # public
+      summary: Public view of one shipment by tracking code (A-05)
+      description: |
+        No sign-in. Returns only shipment number, status, origin, destination, ETA, events (status,
+        location, time) and map positions of those places; never consignee, weight, remarks, user names,
+        ids or documents. The code is case-insensitive and O/I/L are read as 0/1/1. Unknown and malformed
+        codes get the same 404. Rate limit 30 requests per minute per IP. Every answer carries
+        `Cache-Control: no-store` and `X-Robots-Tag: noindex`.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string, examples: [X98QK428JE] }
+      responses:
+        '200':
+          description: The public view
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/PublicTracking' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429':
+          description: Too many lookups from this IP (code RATE_LIMITED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /webhooks:
+    get:
+      tags: [webhooks]
+      operationId: listWebhooks
+      summary: List webhook endpoints (never the secret)
+      description: Admin only. `pendingCount` and `failedCount` count queued and given-up deliveries.
+      responses:
+        '200':
+          description: The endpoints, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/WebhookEndpoint' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [webhooks]
+      operationId: createWebhook
+      summary: Add an endpoint; the signing secret is in this answer only
+      description: |
+        Admin only. The URL must be https, without a user name or password, and must not point to a
+        private, loopback or link-local address (checked again, after DNS, at every delivery).
+        Each delivery is a POST with a JSON body `{ id, type, createdAt, data }` and the headers
+        `X-ShipTrack-Event`, `X-ShipTrack-Delivery-Id` (same on every retry) and
+        `X-ShipTrack-Signature: sha256=<hex HMAC-SHA256 of the body with the secret>`. A 2xx answer
+        within 5 s counts as delivered; otherwise it is retried after 30 s, doubling, up to 8 attempts.
+        The answer carries `Cache-Control: no-store`. Audit action `webhook.create` (never the secret).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url, events]
+              properties:
+                url: { type: string, format: uri, maxLength: 500, pattern: '^https://' }
+                events: { $ref: '#/components/schemas/WebhookEvents' }
+      responses:
+        '201':
+          description: The new endpoint, with `secret` shown this once
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/WebhookEndpoint'
+                      - type: object
+                        required: [secret]
+                        properties:
+                          secret: { type: string, pattern: '^whsec_[A-Za-z0-9_-]{43}$' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /webhooks/{id}:
+    patch:
+      tags: [webhooks]
+      operationId: updateWebhook
+      summary: Turn an endpoint on or off, or change its events
+      description: Admin only. URL and secret cannot change (delete and add again). Audit action `webhook.update`.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                isActive: { type: boolean }
+                events: { $ref: '#/components/schemas/WebhookEvents' }
+      responses:
+        '200':
+          description: The endpoint after the change
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/WebhookEndpoint' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [webhooks]
+      operationId: deleteWebhook
+      summary: Delete an endpoint with its queue and delivery history
+      description: Admin only. Audit action `webhook.delete`.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: Deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /webhooks/{id}/deliveries:
+    get:
+      tags: [webhooks]
+      operationId: listWebhookDeliveries
+      summary: Deliveries to one endpoint, newest first
+      description: Admin only.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: A page of deliveries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/WebhookDelivery' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /webhooks/deliveries/{id}/redeliver:
+    post:
+      tags: [webhooks]
+      operationId: redeliverWebhook
+      summary: Queue a delivered or failed delivery again, from attempt 1
+      description: Admin only. 409 while the delivery is still queued. Audit action `webhook.redeliver`.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: The delivery, queued again
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/WebhookDelivery' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The delivery is still queued (code CONFLICT).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: 'Partner API key (A-15), stk_<prefix>_<secret>. Only the /partner endpoints accept it.'
   schemas:
     CurrentUser:
       type: object
@@ -544,7 +1530,7 @@ components:
     Shipment:
       type: object
       required: [id, shipmentNo, origin, destination, consignee, weightKg, status, currentLocation,
-        expectedDeliveryDate, createdBy, createdAt, updatedAt]
+        expectedDeliveryDate, createdBy, createdAt, updatedAt, version, trackingCode]
       properties:
         id: { type: integer, examples: [42] }
         shipmentNo: { type: string, examples: [SHP-1042] }
@@ -558,15 +1544,78 @@ components:
         createdBy: { $ref: '#/components/schemas/UserRef' }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        trackingCode: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{10}$', description: 'Random code for the public page /t/<code> (A-05).' }
+        version: { type: integer, minimum: 1, description: 'Starts at 1; +1 on every edit and every new event (A-03).' }
+
+    WebhookEvents:
+      type: array
+      minItems: 1
+      uniqueItems: true
+      items: { type: string, enum: [shipment.created, shipment.updated, event.added, shipments.imported] }
+
+    WebhookEndpoint:
+      type: object
+      required: [id, url, events, isActive, createdBy, createdAt, pendingCount, failedCount]
+      properties:
+        id: { type: integer }
+        url: { type: string }
+        events: { $ref: '#/components/schemas/WebhookEvents' }
+        isActive: { type: boolean }
+        createdBy: { $ref: '#/components/schemas/UserRef' }
+        createdAt: { type: string, format: date-time }
+        pendingCount: { type: integer, description: 'Deliveries queued or waiting for a retry' }
+        failedCount: { type: integer, description: 'Deliveries given up after 8 attempts' }
+
+    WebhookDelivery:
+      type: object
+      required: [id, eventType, status, attempts, lastError, lastStatusCode, nextAttemptAt, deliveredAt, createdAt]
+      properties:
+        id: { type: integer, description: 'Also the X-ShipTrack-Delivery-Id header and the body id' }
+        eventType: { type: string }
+        status: { type: string, enum: [pending, delivered, dead] }
+        attempts: { type: integer }
+        lastError: { type: [string, 'null'] }
+        lastStatusCode: { type: [integer, 'null'], description: 'HTTP status of the last attempt; null without an answer' }
+        nextAttemptAt: { type: string, format: date-time }
+        deliveredAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    ApiKeyRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+
+    ApiKey:
+      type: object
+      required: [id, name, prefix, scopes, createdBy, createdAt, lastUsedAt, revokedAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        prefix: { type: string, pattern: '^[0-9a-f]{8}$', description: 'Shown as stk_<prefix>_… to tell keys apart.' }
+        scopes:
+          type: array
+          items: { type: string, enum: ['shipments:read', 'events:write'] }
+        createdBy: { $ref: '#/components/schemas/UserRef' }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, 'null'], format: date-time, description: 'Updated at most once a minute.' }
+        revokedAt: { type: [string, 'null'], format: date-time }
 
     Event:
       type: object
-      required: [id, status, location, remarks, eventTime, createdBy]
+      required: [id, status, location, remarks, recipientName, eventTime, createdBy, apiKey]
       properties:
         id: { type: integer }
         status: { $ref: '#/components/schemas/ShipmentStatus' }
         location: { type: string }
         remarks: { type: [string, 'null'] }
+        recipientName: { type: [string, 'null'], description: Who received it; only on a delivered event (A-12). }
+        apiKey:
+          description: The partner API key that posted it (A-15); createdBy is then the key's creator.
+          oneOf:
+            - $ref: '#/components/schemas/ApiKeyRef'
+            - type: 'null'
         eventTime: { type: string, format: date-time }
         createdBy: { $ref: '#/components/schemas/UserRef' }
 
@@ -574,11 +1623,40 @@ components:
       allOf:
         - $ref: '#/components/schemas/Shipment'
         - type: object
-          required: [events]
+          required: [events, route]
           properties:
             events:
               type: array
               items: { $ref: '#/components/schemas/Event' }
+            route:
+              oneOf:
+                - $ref: '#/components/schemas/ShipmentRoute'
+                - type: 'null'
+
+    ShipmentRoute:
+      type: object
+      description: |
+        Planned route with progress (A-16), calculated on read. Events are matched to stops in time order:
+        an event at a hub further along the plan moves the shipment there (stops in between count as passed).
+        Predicted arrival = planned arrival at the destination shifted by the current lateness (how late the
+        last reached stop was reached, or how far past an overdue next stop it is now). Delivered: the real arrival.
+      required: [stops, currentStop, predictedArrival, lateMinutes, atRisk]
+      properties:
+        stops:
+          type: array
+          items:
+            type: object
+            required: [seq, hub, plannedArrival, actualArrival, reached]
+            properties:
+              seq: { type: integer, minimum: 1 }
+              hub: { type: string }
+              plannedArrival: { type: string, format: date-time }
+              actualArrival: { type: [string, 'null'], format: date-time, description: 'null when not reached, or passed without an event there.' }
+              reached: { type: boolean }
+        currentStop: { type: integer, minimum: -1, description: Index of the stop reached last; -1 when none. }
+        predictedArrival: { type: [string, 'null'], format: date-time }
+        lateMinutes: { type: integer, description: Negative when early. }
+        atRisk: { type: boolean, description: 'Not delivered, has an ETA, and the predicted day (APP_TIMEZONE) is after it.' }
 
     CreateShipmentInput:
       type: object
@@ -676,6 +1754,177 @@ components:
               hub: { type: string }
               activeShipments: { type: integer }
 
+    Document:
+      type: object
+      required: [id, shipmentId, fileName, contentType, sizeBytes, kind, uploadedBy, createdAt]
+      properties:
+        id: { type: integer }
+        shipmentId: { type: integer }
+        fileName: { type: string, maxLength: 200 }
+        contentType: { type: string, enum: [application/pdf, image/jpeg, image/png] }
+        sizeBytes: { type: integer, minimum: 1, maximum: 5242880 }
+        kind: { type: string, enum: [general, pod], description: pod = proof of delivery (A-12). }
+        uploadedBy:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: integer }
+            name: { type: string }
+        createdAt: { type: string, format: date-time }
+    Insights:
+      type: object
+      required: [from, to, onTime, lanes, hubDwell, delayTrend]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        onTime:
+          type: object
+          description: Shipments delivered in the period; on time = delivery date (APP_TIMEZONE) on or before the ETA.
+          required: [delivered, withEta, onTime, percent]
+          properties:
+            delivered: { type: integer }
+            withEta: { type: integer }
+            onTime: { type: integer }
+            percent: { type: [number, 'null'] }
+        lanes:
+          type: array
+          description: Up to 10 busiest lanes; hours from the first in-transit event to delivered.
+          items:
+            type: object
+            required: [origin, destination, shipments, medianHours, p90Hours]
+            properties:
+              origin: { type: string }
+              destination: { type: string }
+              shipments: { type: integer }
+              medianHours: { type: number }
+              p90Hours: { type: number }
+        hubDwell:
+          type: array
+          description: Up to 10 hubs, longest median first; time between two consecutive events at the same hub.
+          items:
+            type: object
+            required: [hub, stays, medianHours]
+            properties:
+              hub: { type: string }
+              stays: { type: integer }
+              medianHours: { type: number }
+        delayTrend:
+          type: array
+          description: One entry per week (Monday start) of the period, including weeks without events.
+          items:
+            type: object
+            required: [weekStart, active, delayed, percent]
+            properties:
+              weekStart: { type: string, format: date }
+              active: { type: integer, description: Shipments with any event that week. }
+              delayed: { type: integer, description: 'Of those, shipments with a delayed event that week.' }
+              percent: { type: [number, 'null'] }
+
+    ImportCheck:
+      type: object
+      required: [total, valid, errors, rows]
+      properties:
+        total: { type: integer, description: Shipment rows in the file (blank lines not counted). }
+        valid: { type: integer, description: Rows without any problem. }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [row, field, message]
+            properties:
+              row: { type: integer, description: Row number in the file; the header is row 1. }
+              field: { type: string, description: 'CSV column name, or "row" for a row with the wrong number of values.' }
+              message: { type: string }
+        rows:
+          type: array
+          description: The values as read (trimmed text), for a preview.
+          items:
+            type: object
+            required: [row, values]
+            properties:
+              row: { type: integer }
+              values:
+                type: object
+                properties:
+                  origin: { type: string }
+                  destination: { type: string }
+                  consignee: { type: string }
+                  weight_kg: { type: string }
+                  expected_delivery_date: { type: string }
+
+    LiveEvent:
+      type: object
+      description: The JSON in the `data:` line of one live update (A-10).
+      required: [type, actorId, actorName]
+      properties:
+        type: { type: string, enum: [shipment.created, shipment.updated, event.added, shipments.imported] }
+        shipmentId: { type: integer, description: Not on shipments.imported. }
+        shipmentNo: { type: string, description: Not on shipments.imported. }
+        status: { $ref: '#/components/schemas/ShipmentStatus' }
+        count: { type: integer, description: Only on shipments.imported. }
+        actorId: { type: integer }
+        actorName: { type: string }
+        apiKeyId: { type: [integer, 'null'], description: 'Set when a partner key acted in actorId''s name (A-15).' }
+
+    PublicTracking:
+      type: object
+      additionalProperties: false
+      required: [shipmentNo, status, origin, destination, expectedDeliveryDate, proofOfDelivery, events, places]
+      properties:
+        shipmentNo: { type: string, examples: [SHP-1042] }
+        proofOfDelivery:
+          type: boolean
+          description: True when a recipient or a proof file was recorded (A-12). Never the name or the files.
+        status: { $ref: '#/components/schemas/ShipmentStatus' }
+        origin: { type: string }
+        destination: { type: string }
+        expectedDeliveryDate: { type: [string, 'null'], format: date }
+        events:
+          type: array
+          description: Newest first.
+          items:
+            type: object
+            additionalProperties: false
+            required: [status, location, eventTime]
+            properties:
+              status: { $ref: '#/components/schemas/ShipmentStatus' }
+              location: { type: string }
+              eventTime: { type: string, format: date-time }
+        places:
+          type: array
+          description: Map positions of the origin, destination and event locations.
+          items:
+            type: object
+            required: [name, lat, lng]
+            properties:
+              name: { type: string }
+              lat: { type: number }
+              lng: { type: number }
+
+    AuditEntry:
+      type: object
+      required: [id, action, entityType, entityId, actor, apiKey, before, after, requestId, ip, createdAt]
+      properties:
+        id: { type: integer }
+        action: { type: string, examples: [shipment.update] }
+        entityType: { type: string, enum: [user, shipment, api_key, webhook] }
+        entityId: { type: [integer, 'null'], description: 'null for a failed sign-in with an unknown email' }
+        actor:
+          description: Who made the change; null for a failed sign-in.
+          oneOf:
+            - { $ref: '#/components/schemas/UserRef' }
+            - { type: 'null' }
+        apiKey:
+          description: The partner API key that made the change in the actor's name (A-15), else null.
+          oneOf:
+            - { $ref: '#/components/schemas/ApiKeyRef' }
+            - { type: 'null' }
+        before: { type: [object, 'null'], description: 'Changed fields before (updates) or the removed record' }
+        after: { type: [object, 'null'], description: 'Changed fields after, or the new record' }
+        requestId: { type: [string, 'null'] }
+        ip: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+
     PageMeta:
       type: object
       required: [page, pageSize, total, totalPages]
@@ -696,7 +1945,7 @@ components:
             code:
               type: string
               enum: [VALIDATION_ERROR, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT,
-                INVALID_STATUS_TRANSITION, LOCKED_FIELD, RATE_LIMITED, INTERNAL_ERROR, SERVICE_UNAVAILABLE]
+                INVALID_STATUS_TRANSITION, LOCKED_FIELD, STALE_VERSION, IDEMPOTENCY_KEY_REUSED, IMPORT_INVALID, RATE_LIMITED, INTERNAL_ERROR, SERVICE_UNAVAILABLE]
             message: { type: string }
             details:
               type: array
@@ -704,18 +1953,53 @@ components:
                 type: object
                 required: [field, message]
                 properties:
-                  field: { type: string, description: 'Dotted camelCase path, for example weightKg' }
+                  field: { type: string, description: 'Dotted camelCase path, for example weightKg (CSV import: the column name, or "row")' }
                   message: { type: string }
+                  row: { type: integer, description: 'Only with IMPORT_INVALID: the row number in the file (header = 1).' }
+            current:
+              type: object
+              description: Only with STALE_VERSION, the latest version of the record (a Shipment).
             requestId: { type: string, description: Same value as the X-Request-Id response header. }
 
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        A UUID chosen by the client, the same for every retry of one action (A-04). Keys are per user and
+        last 24 hours. A repeat with the same body gets the first answer (no second record); the same key
+        with a different body or path gets 422. A failed request stores nothing, so it can be retried.
+      schema: { type: string, format: uuid }
+
+  headers:
+    IdempotencyReplayed:
+      description: '`true` when the answer is the stored one from an earlier request with the same key.'
+      schema: { type: string, enum: ['true'] }
+
   responses:
+    IdempotencyKeyReused:
+      description: The Idempotency-Key was already used for a different request (code IDEMPOTENCY_KEY_REUSED).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: 'More than 60 requests in a minute for this API key (code RATE_LIMITED). Retry-After says when to try again.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ApiKeyRefused:
+      description: 'Missing, malformed, unknown, revoked key, or its creator was deactivated (code UNAUTHENTICATED, one message for all).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
     Unauthenticated:
       description: Missing, invalid or expired token, or deactivated user (code UNAUTHENTICATED).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Forbidden:
-      description: Signed in, but the role may not do this (code FORBIDDEN).
+      description: Signed in, but the role may not do this; or a write sent from another site's Origin (code FORBIDDEN).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

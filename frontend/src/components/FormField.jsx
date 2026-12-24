@@ -13,7 +13,13 @@ export default function FormField({ id, label, error, hint, ref, as: Control = '
   return (
     <div className="form-field">
       <label htmlFor={id}>{label}</label>
-      <Control ref={ref} id={id} aria-invalid={error ? true : undefined} aria-describedby={describedBy} {...controlProps}>
+      <Control
+        ref={ref}
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        {...controlProps}
+      >
         {children}
       </Control>
       {hint && (
